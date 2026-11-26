@@ -697,18 +697,49 @@ func fixDevNull(client *ssh.Client) (string, error) {
 	return strings.TrimSpace(before + "\n" + after), nil
 }
 
-// SetupSudoNopasswd configures passwordless sudo for the given user.
-func SetupSudoNopasswd(client *ssh.Client, user, password string) (string, error) {
-	return setupSudoNopasswd(client, user, password)
+// SetupSudoNopasswd configures passwordless sudo for user, who need not be
+// the login user: connected as sead-manutencao it can configure coolify.
+func SetupSudoNopasswd(client *ssh.Client, loginUser, user, password string) (string, error) {
+	return setupSudoNopasswd(client, loginUser, user, password)
 }
 
-func setupSudoNopasswd(client *ssh.Client, user, password string) (string, error) {
+// nopasswdProbe is the command that prints OK when user reaches root with no
+// password. The login user asks sudo itself; for anyone else the question
+// has to be asked as that user, which only root can do (asRoot).
+func nopasswdProbe(loginUser, user string) (cmd string, asRoot bool) {
+	if user == loginUser {
+		return `sudo -n true 2>/dev/null && echo OK || echo FAIL`, false
+	}
+	return fmt.Sprintf(`sudo -n -u %s sudo -n true 2>/dev/null && echo OK || echo FAIL`, user), true
+}
+
+func setupSudoNopasswd(client *ssh.Client, loginUser, user, password string) (string, error) {
 	file := fmt.Sprintf("/etc/sudoers.d/%s-nopasswd", user)
 	rule := fmt.Sprintf("%s ALL=(ALL) NOPASSWD:ALL", user)
 
-	// Check if already configured
-	checkOut, _ := runCmdRaw(client, `sudo -n true 2>/dev/null && echo ALREADY_OK || echo NEEDS_SETUP`)
-	if strings.TrimSpace(checkOut) == "ALREADY_OK" {
+	probe, asRoot := nopasswdProbe(loginUser, user)
+	works := func() bool {
+		var out string
+		if asRoot {
+			out, _ = runSudoCmd(client, password, probe)
+		} else {
+			out, _ = runCmdRaw(client, probe)
+		}
+		return strings.HasSuffix(strings.TrimSpace(out), "OK")
+	}
+
+	// A rule for a user that isn't there would be written and never work.
+	if user != loginUser {
+		out, err := runCmdRaw(client, fmt.Sprintf(`id -u %s >/dev/null 2>&1 && echo EXISTS || echo MISSING`, user))
+		if err != nil {
+			return out, fmt.Errorf("probe user %s: %w", user, err)
+		}
+		if strings.TrimSpace(out) != "EXISTS" {
+			return fmt.Sprintf("User %s does not exist on the remote host.", user), ErrUserMissing
+		}
+	}
+
+	if works() {
 		return "NOPASSWD already configured for " + user, nil
 	}
 
@@ -722,9 +753,7 @@ func setupSudoNopasswd(client *ssh.Client, user, password string) (string, error
 		return output, fmt.Errorf("failed to configure sudoers: %w", err)
 	}
 
-	// Verify it works
-	verifyOut, _ := runCmdRaw(client, `sudo -n true 2>/dev/null && echo OK || echo FAIL`)
-	if strings.TrimSpace(verifyOut) == "OK" {
+	if works() {
 		return fmt.Sprintf("Created %s — NOPASSWD enabled for %s", file, user), nil
 	}
 
@@ -739,8 +768,7 @@ func setupSudoNopasswd(client *ssh.Client, user, password string) (string, error
 		return output + "\n" + directOut, fmt.Errorf("failed to append rule to /etc/sudoers: %w", directErr)
 	}
 
-	verifyOut2, _ := runCmdRaw(client, `sudo -n true 2>/dev/null && echo OK || echo FAIL`)
-	if strings.TrimSpace(verifyOut2) != "OK" {
+	if !works() {
 		return output + "\n" + directOut + "\nNOPASSWD still not effective",
 			fmt.Errorf("rule written to both %s and /etc/sudoers but sudo -n still fails — check PAM config", file)
 	}

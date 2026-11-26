@@ -81,6 +81,8 @@ export default function SSHOperations({ slug, hasPassword, hasKey, sudoNoPasswd,
   const [createUserKeyId, setCreateUserKeyId] = useState("");
 
   // Delete remote user form
+  const [showSudoUser, setShowSudoUser] = useState(false);
+  const [sudoUserName, setSudoUserName] = useState("");
   const [showDeleteUser, setShowDeleteUser] = useState(false);
   const [deleteUserName, setDeleteUserName] = useState("");
   const [deleteRemoveHome, setDeleteRemoveHome] = useState(false);
@@ -247,13 +249,15 @@ export default function SSHOperations({ slug, hasPassword, hasKey, sudoNoPasswd,
 
   const sudoNopasswdMutation = useSSHMutation({
     slug,
-    mutationFn: () => sshAPI.setupSudoNopasswd(slug),
+    mutationFn: (username: string) => sshAPI.setupSudoNopasswd(slug, username),
     label: t("operation.setupSudoNopasswd"),
     pushConsole,
-    onResult: (data) => ({
-      status: data.success ? "success" : "error",
-      content: <OperationOutput data={data} />,
-    }),
+    onResult: (data) => {
+      // The console drawer shows the outcome: don't stack it on the wizard.
+      setShowSudoUser(false);
+      if (data.success) setSudoUserName("");
+      return { status: data.success ? "success" : "error", content: <OperationOutput data={data} /> };
+    },
   });
 
   const createRemoteUserMutation = useSSHMutation({
@@ -478,12 +482,6 @@ export default function SSHOperations({ slug, hasPassword, hasKey, sudoNoPasswd,
     fixDevNullMutation.mutate(method);
   };
 
-  const handleSetupSudoNopasswd = async () => {
-    if (!(await confirm({ title: t("confirm.runOperation"), message: t("operation.confirmSudoNopasswd") }))) return;
-    setRunningOp("setup-sudo-nopasswd");
-    sudoNopasswdMutation.mutate();
-  };
-
   const { data: customOps = [] } = useQuery({ queryKey: ["ssh-custom-ops"], queryFn: sshCustomOpsAPI.list });
   const customOpMutation = useSSHMutation({
     slug,
@@ -704,13 +702,13 @@ export default function SSHOperations({ slug, hasPassword, hasKey, sudoNoPasswd,
         grafanaAgentMutation.mutate();
       },
     } satisfies OpDef] : []),
-    ...(hasPassword && isAdmin ? [{
+    ...(canSudo && isAdmin ? [{
       id: "setup-sudo-nopasswd",
       label: t("operation.setupSudoNopasswd"),
       description: t("operation.setupSudoNopasswdDesc"),
       command: `echo '<password>' | sudo -S sh -c 'echo "<user> ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/<user>-nopasswd && chmod 440 /etc/sudoers.d/<user>-nopasswd'`,
       loading: runningOp === "setup-sudo-nopasswd",
-      onClick: handleSetupSudoNopasswd,
+      onClick: () => setShowSudoUser(true),
     } satisfies OpDef] : []),
     ...(canSudo && isAdmin ? [{
       id: "create-remote-user",
@@ -1037,6 +1035,61 @@ export default function SSHOperations({ slug, hasPassword, hasKey, sudoNoPasswd,
                   <p className="text-xs text-[var(--warning)] bg-[var(--warning)]/10 border border-[var(--warning)]/25 rounded-[var(--radius-sm)] px-2.5 py-2">
                     {t("operation.createRemoteUserNoEligibleKeys")}
                   </p>
+                )}
+              </section>
+            </div>
+          </Drawer>
+        );
+      })()}
+
+      {/* Passwordless sudo: which user (in drawer) */}
+      {(() => {
+        const name = sudoUserName.trim();
+        // "" = the SSH login user, whose name only the backend knows for sure.
+        const nameValid = !name || /^[a-z_][a-z0-9_-]{0,31}$/.test(name);
+        const loginUser = scannedRemoteUsers.find((u) => u.is_current)?.name;
+        const close = () => { setShowSudoUser(false); setSudoUserName(""); };
+        const run = async () => {
+          if (!nameValid) return;
+          const message = name ? t("operation.confirmSudoNopasswdUser", { user: name }) : t("operation.confirmSudoNopasswd");
+          if (!(await confirm({ title: t("confirm.runOperation"), message }))) return;
+          setRunningOp("setup-sudo-nopasswd");
+          sudoNopasswdMutation.mutate(name);
+        };
+        return (
+          <Drawer
+            open={showSudoUser}
+            onClose={close}
+            title={t("operation.setupSudoNopasswd")}
+            footer={
+              <div className="flex gap-2 justify-end">
+                <Button size="sm" variant="secondary" onClick={close}>{t("common.cancel")}</Button>
+                <Button size="sm" disabled={!nameValid} loading={sudoNopasswdMutation.isPending} onClick={run}>
+                  {t("operation.setupSudoNopasswdRun")}
+                </Button>
+              </div>
+            }
+          >
+            <div className="space-y-6">
+              <p className="text-xs text-[var(--text-muted)]">{t("operation.setupSudoNopasswdFormDesc")}</p>
+              <section>
+                <SectionHeading as="h3">{t("operation.deleteRemoteUserTargetSection")}</SectionHeading>
+                <input
+                  list="sudo-nopasswd-users"
+                  aria-label={t("operation.deleteRemoteUserTargetSection")}
+                  placeholder={loginUser ? t("operation.setupSudoNopasswdLoginUserNamed", { user: loginUser }) : t("operation.setupSudoNopasswdLoginUser")}
+                  value={sudoUserName}
+                  onChange={(e) => setSudoUserName(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))}
+                  maxLength={32}
+                  className="w-full bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-default)] rounded-[var(--radius-md)] px-3 py-2 text-sm"
+                />
+                {/* Suggestions only: a user created after the last scan can still be typed. */}
+                <datalist id="sudo-nopasswd-users">
+                  {scannedRemoteUsers.map((u) => <option key={u.name} value={u.name} />)}
+                </datalist>
+                <p className="mt-2 text-2xs text-[var(--text-faint)] leading-relaxed">{t("operation.setupSudoNopasswdUserHint")}</p>
+                {!nameValid && (
+                  <p className="mt-2 text-xs text-[var(--warning)]">{t("operation.createRemoteUserInvalidName")}</p>
                 )}
               </section>
             </div>

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -762,13 +763,21 @@ func sudoSecret(host *models.Host, stored string) string {
 	return stored
 }
 
-// handleSetupSudoNopasswd configures passwordless sudo for the remote host's user.
+// sshSetupSudoNopasswdRequest names the remote account to configure.
+type sshSetupSudoNopasswdRequest struct {
+	Username string `json:"username"` // "" = the SSH login user
+}
+
+// handleSetupSudoNopasswd configures passwordless sudo for a user of the
+// remote host: the SSH login user, or the one the body names.
 //
-//	@Summary		Configure NOPASSWD sudo for the host user
-//	@Description	Admin. Needs the host's stored password. A failure is 200 with success false.
+//	@Summary		Configure NOPASSWD sudo for a user of the host
+//	@Description	Admin. username defaults to the SSH login user; any other must exist on the host. Needs root: the host's stored password, or passwordless sudo for the login user. A failure is 200 with success false.
 //	@Tags			ssh
+//	@Accept			json
 //	@Produce		json
-//	@Param			slug	path		string	true	"Host slug"
+//	@Param			slug	path		string						true	"Host slug"
+//	@Param			body	body		sshSetupSudoNopasswdRequest	false	"User to configure"
 //	@Success		200		{object}	map[string]interface{}
 //	@Failure		400		{object}	httpx.ErrorResponse
 //	@Failure		401		{object}	httpx.ErrorResponse
@@ -784,6 +793,22 @@ func (h *sshHandlers) handleSetupSudoNopasswd(w http.ResponseWriter, r *http.Req
 	}
 	user := h.requireUser(w, host)
 	if user == "" {
+		return
+	}
+
+	// No body at all is the batch run: the login user on every host.
+	var req sshSetupSudoNopasswdRequest
+	if err := decodeJSON(r, &req); err != nil && !errors.Is(err, io.EOF) {
+		jsonBadRequest(w, r, "invalid request body", err)
+		return
+	}
+	target := strings.TrimSpace(req.Username)
+	if target == "" {
+		target = user
+	}
+	// The name goes into a root shell script and a sudoers rule.
+	if target != user && !validLinuxUsername.MatchString(target) {
+		jsonError(w, http.StatusBadRequest, "invalid username: must be 1-32 lowercase alphanumeric characters, hyphens, or underscores, starting with a letter or underscore")
 		return
 	}
 
@@ -803,15 +828,15 @@ func (h *sshHandlers) handleSetupSudoNopasswd(w http.ResponseWriter, r *http.Req
 	}
 	defer client.Close()
 
-	output, setupErr := sshtest.SetupSudoNopasswd(client, user, password)
+	output, setupErr := sshtest.SetupSudoNopasswd(client, user, target, password)
 	if setupErr != nil {
 		h.logOperation(r, host.ID, "setup-sudo-nopasswd", &method, "failed", setupErr.Error()+"\n"+output)
-		jsonOK(w, map[string]any{"success": false, "error": setupErr.Error(), "output": output})
+		jsonOK(w, map[string]any{"success": false, "error": setupErr.Error(), "output": output, "user_missing": errors.Is(setupErr, sshtest.ErrUserMissing)})
 		return
 	}
 
 	h.logOperation(r, host.ID, "setup-sudo-nopasswd", &method, "success", output)
-	jsonOK(w, map[string]any{"success": true, "output": output, "message": "NOPASSWD sudo configured for " + user})
+	jsonOK(w, map[string]any{"success": true, "output": output, "message": "NOPASSWD sudo configured for " + target})
 }
 
 // sshCreateRemoteUserRequest is the new remote account and the public key to authorize.

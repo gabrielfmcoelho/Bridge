@@ -1051,8 +1051,9 @@ export const sshAPI = {
     api.post<{ success: boolean; method?: string; report?: DockerLogsReport; error?: string }>(`/api/ssh/docker-logs/${slug}`, {}),
   dockerLogsApplyRotation: (slug: string, opts: { max_size?: string; max_file?: number; driver?: string }) =>
     api.post<{ success: boolean; method?: string; message?: string; daemon_json?: string; error?: string }>(`/api/ssh/docker-logs-rotation/${slug}`, opts),
-  setupSudoNopasswd: (slug: string) =>
-    api.post<{ success: boolean; message?: string; output?: string; error?: string }>(`/api/ssh/setup-sudo-nopasswd/${slug}`),
+  // username "" / omitted: the SSH login user.
+  setupSudoNopasswd: (slug: string, username?: string) =>
+    api.post<{ success: boolean; message?: string; output?: string; error?: string; user_missing?: boolean }>(`/api/ssh/setup-sudo-nopasswd/${slug}`, { username }),
   // keySecretId: a shared vault key — the server installs its public half.
   createRemoteUser: (slug: string, username: string, pubKey: string, force = false, keySecretId?: number) =>
     api.post<{ success: boolean; message?: string; output?: string; error?: string; user_exists?: boolean }>(`/api/ssh/create-remote-user/${slug}`, { username, pub_key: pubKey, force, key_secret_id: keySecretId }),

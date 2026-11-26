@@ -1654,6 +1654,9 @@ definitions:
       ssh_key_id:
         description: 'pre-v91 clients: mapped to its vault key'
         type: integer
+      sudo_nopasswd:
+        description: root needs no password, per the last scan; set only by HostRepo.SetSudoNoPasswd
+        type: boolean
       tags:
         items:
           type: string
@@ -1805,6 +1808,9 @@ definitions:
       ssh_key_id:
         description: 'pre-v91 clients: mapped to its vault key'
         type: integer
+      sudo_nopasswd:
+        description: root needs no password, per the last scan; set only by HostRepo.SetSudoNoPasswd
+        type: boolean
       tags:
         items:
           type: string
@@ -1968,6 +1974,9 @@ definitions:
         type: string
       situacao:
         type: string
+      sudo_nopasswd:
+        description: root needs no password, per the last scan; set only by HostRepo.SetSudoNoPasswd
+        type: boolean
       tags:
         items:
           type: string
@@ -3019,6 +3028,12 @@ definitions:
       use_saved_password:
         type: boolean
       user:
+        type: string
+    type: object
+  api.sshSetupSudoNopasswdRequest:
+    properties:
+      username:
+        description: '"" = the SSH login user'
         type: string
     type: object
   api.sshTestConnectionRequest:
@@ -4799,6 +4814,9 @@ definitions:
         type: string
       situacao:
         type: string
+      sudo_nopasswd:
+        description: root needs no password, per the last scan; set only by HostRepo.SetSudoNoPasswd
+        type: boolean
       tipo_maquina:
         type: string
       updated_at:
@@ -6249,6 +6267,9 @@ definitions:
         type: string
       situacao:
         type: string
+      sudo_nopasswd:
+        description: root needs no password, per the last scan; set only by HostRepo.SetSudoNoPasswd
+        type: boolean
       tags:
         items:
           type: string
@@ -19988,14 +20009,22 @@ paths:
       - ssh
   /api/ssh/setup-sudo-nopasswd/{slug}:
     post:
-      description: Admin. Needs the host's stored password. A failure is 200 with
-        success false.
+      consumes:
+      - application/json
+      description: 'Admin. username defaults to the SSH login user; any other must
+        exist on the host. Needs root: the host''s stored password, or passwordless
+        sudo for the login user. A failure is 200 with success false.'
       parameters:
       - description: Host slug
         in: path
         name: slug
         required: true
         type: string
+      - description: User to configure
+        in: body
+        name: body
+        schema:
+          $ref: '#/definitions/api.sshSetupSudoNopasswdRequest'
       produces:
       - application/json
       responses:
@@ -20028,7 +20057,7 @@ paths:
           description: Bad Gateway
           schema:
             $ref: '#/definitions/httpx.ErrorResponse'
-      summary: Configure NOPASSWD sudo for the host user
+      summary: Configure NOPASSWD sudo for a user of the host
       tags:
       - ssh
   /api/ssh/test/{slug}:
