@@ -59,3 +59,16 @@ func TestPrivilegeNeedsPassword(t *testing.T) {
 		t.Fatal("a stored password is fed to sudo -S")
 	}
 }
+
+// The login user asks its own sudo; another user (sead-manutencao configuring
+// coolify) can only be asked as that user, which takes root.
+func TestNopasswdProbe(t *testing.T) {
+	cmd, asRoot := nopasswdProbe("sead-manutencao", "sead-manutencao")
+	if asRoot || strings.Contains(cmd, "-u ") {
+		t.Fatalf("login user: cmd=%q asRoot=%v", cmd, asRoot)
+	}
+	cmd, asRoot = nopasswdProbe("sead-manutencao", "coolify")
+	if !asRoot || !strings.Contains(cmd, "-u coolify ") || strings.Contains(cmd, "sead-manutencao") {
+		t.Fatalf("other user: cmd=%q asRoot=%v", cmd, asRoot)
+	}
+}

@@ -18679,14 +18679,17 @@ const docTemplate = `{
         },
         "/api/ssh/setup-sudo-nopasswd/{slug}": {
             "post": {
-                "description": "Admin. Needs the host's stored password. A failure is 200 with success false.",
+                "description": "Admin. username defaults to the SSH login user; any other must exist on the host. Needs root: the host's stored password, or passwordless sudo for the login user. A failure is 200 with success false.",
+                "consumes": [
+                    "application/json"
+                ],
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "ssh"
                 ],
-                "summary": "Configure NOPASSWD sudo for the host user",
+                "summary": "Configure NOPASSWD sudo for a user of the host",
                 "parameters": [
                     {
                         "type": "string",
@@ -18694,6 +18697,14 @@ const docTemplate = `{
                         "name": "slug",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "description": "User to configure",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/api.sshSetupSudoNopasswdRequest"
+                        }
                     }
                 ],
                 "responses": {
@@ -23580,6 +23591,10 @@ const docTemplate = `{
                     "description": "pre-v91 clients: mapped to its vault key",
                     "type": "integer"
                 },
+                "sudo_nopasswd": {
+                    "description": "root needs no password, per the last scan; set only by HostRepo.SetSudoNoPasswd",
+                    "type": "boolean"
+                },
                 "tags": {
                     "type": "array",
                     "items": {
@@ -23805,6 +23820,10 @@ const docTemplate = `{
                 "ssh_key_id": {
                     "description": "pre-v91 clients: mapped to its vault key",
                     "type": "integer"
+                },
+                "sudo_nopasswd": {
+                    "description": "root needs no password, per the last scan; set only by HostRepo.SetSudoNoPasswd",
+                    "type": "boolean"
                 },
                 "tags": {
                     "type": "array",
@@ -24049,6 +24068,10 @@ const docTemplate = `{
                 },
                 "situacao": {
                     "type": "string"
+                },
+                "sudo_nopasswd": {
+                    "description": "root needs no password, per the last scan; set only by HostRepo.SetSudoNoPasswd",
+                    "type": "boolean"
                 },
                 "tags": {
                     "type": "array",
@@ -25592,6 +25615,15 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "user": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.sshSetupSudoNopasswdRequest": {
+            "type": "object",
+            "properties": {
+                "username": {
+                    "description": "\"\" = the SSH login user",
                     "type": "string"
                 }
             }
@@ -28207,6 +28239,10 @@ const docTemplate = `{
                 "situacao": {
                     "type": "string"
                 },
+                "sudo_nopasswd": {
+                    "description": "root needs no password, per the last scan; set only by HostRepo.SetSudoNoPasswd",
+                    "type": "boolean"
+                },
                 "tipo_maquina": {
                     "type": "string"
                 },
@@ -30319,6 +30355,10 @@ const docTemplate = `{
                 },
                 "situacao": {
                     "type": "string"
+                },
+                "sudo_nopasswd": {
+                    "description": "root needs no password, per the last scan; set only by HostRepo.SetSudoNoPasswd",
+                    "type": "boolean"
                 },
                 "tags": {
                     "type": "array",
