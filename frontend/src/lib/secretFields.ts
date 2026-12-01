@@ -1,6 +1,6 @@
 /**
  * A revealed secret payload as labelled fields, by type: an app login is
- * app / URL / user / password, an SSH key is user / public / private key, a
+ * app / URL / user / password and/or first-access link, an SSH key is user / public / private key, a
  * password is just its value. Unknown JSON falls back to its own keys; text
  * that isn't JSON is one "value" field.
  */
@@ -8,7 +8,7 @@ export type FieldKind = "text" | "secret" | "url" | "key";
 export interface SecretField { key: string; value: string; kind: FieldKind }
 
 const LAYOUT: Record<string, [string, FieldKind][]> = {
-  app_login: [["app_name", "text"], ["url", "url"], ["username", "text"], ["password", "secret"], ["notes", "text"]],
+  app_login: [["app_name", "text"], ["url", "url"], ["username", "text"], ["password", "secret"], ["login_link", "url"], ["notes", "text"]],
   cred: [["username", "text"], ["password", "secret"]],
   sshkey: [["username", "text"], ["public_key", "key"], ["private_key_pem", "key"], ["passphrase", "secret"]],
   password: [["value", "secret"]],

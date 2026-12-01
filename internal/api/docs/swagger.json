@@ -29221,7 +29221,7 @@
             ],
             "x-enum-comments": {
                 "SecretTypeAPIKey": "{value, header?} — an access key for a catalogued API",
-                "SecretTypeAppLogin": "{app_name, url?, username, password, notes?}",
+                "SecretTypeAppLogin": "{app_name, url?, username, password and/or login_link, notes?}",
                 "SecretTypeCred": "{username, password} against a host",
                 "SecretTypeEnvVar": "{value, description?} — one var per row (D5)",
                 "SecretTypePassword": "{value} — standalone password",

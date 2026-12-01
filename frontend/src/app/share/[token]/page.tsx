@@ -69,6 +69,7 @@ interface ParsedPayloadField {
   value: string;
   isCode?: boolean;
   isSensitive?: boolean;
+  isLink?: boolean;
 }
 
 interface ParsedPayload {
@@ -100,7 +101,7 @@ function parseSecretPayload(payload: string, type?: string): ParsedPayload {
         resolvedType = "password";
       } else if ("username" in data && "password" in data && "private_key_pem" in data) {
         resolvedType = "sshkey";
-      } else if ("username" in data && "password" in data && "app_name" in data) {
+      } else if ("username" in data && "app_name" in data && ("password" in data || "login_link" in data)) {
         resolvedType = "app_login";
       } else if ("username" in data && "password" in data) {
         resolvedType = "cred";
@@ -127,7 +128,8 @@ function parseSecretPayload(payload: string, type?: string): ParsedPayload {
       if (data.url) fields.push({ label: "share.fields.url", value: data.url });
       if (data.username) fields.push({ label: "share.fields.username", value: data.username });
       if (data.password) fields.push({ label: "share.fields.password", value: data.password || "", isSensitive: true });
-      if (data.notes) fields.push({ label: "share.fields.notes", value: data.notes });
+      if (data.login_link) fields.push({ label: "share.fields.loginLink", value: data.login_link, isSensitive: true, isLink: true });
+      if (data.notes) fields.push({ label: "share.fields.notes", value: data.notes, isCode: String(data.notes).includes("\n") });
     } else {
       // Generic JSON: list key-values nicely
       for (const [k, v] of Object.entries(data)) {
@@ -243,9 +245,13 @@ function SecretPayloadViewer({
               </pre>
             ) : (
               <div className="bg-[var(--bg-overlay)] border border-[var(--border-subtle)] rounded-[var(--radius-md)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] flex items-center justify-between">
-                <span className="select-all truncate">
-                  {isSensitive && !isRevealed ? "••••••••••••••••" : f.value}
-                </span>
+                {isSensitive && !isRevealed ? (
+                  <span className="select-all truncate">••••••••••••••••</span>
+                ) : f.isLink ? (
+                  <a href={f.value} target="_blank" rel="noopener noreferrer" className="truncate text-[var(--accent)] hover:underline">{f.value}</a>
+                ) : (
+                  <span className="select-all truncate">{f.value}</span>
+                )}
               </div>
             )}
           </div>
