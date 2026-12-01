@@ -3279,7 +3279,8 @@
       "publicKey": "Chave Pública",
       "appName": "Nome do App",
       "url": "URL",
-      "notes": "Notas"
+      "notes": "Notas",
+      "loginLink": "Link de primeiro acesso"
     },
     "types": {
       "password": "senha",
@@ -3671,7 +3672,7 @@
     "errorValueRequired": "Valor é obrigatório.",
     "errorUsernamePasswordRequired": "Usuário e senha são obrigatórios.",
     "errorPrivateKeyRequired": "Chave privada é obrigatória.",
-    "errorAppLoginRequired": "Nome do app, usuário e senha são obrigatórios.",
+    "errorAppLoginRequired": "Nome do app, usuário e senha ou link de primeiro acesso são obrigatórios.",
     "subtitle": "Todos os segredos aos quais você tem acesso. Segredos pessoais são exclusivos do proprietário; segredos compartilhados seguem controle de acesso baseado em papéis (ACL).",
     "newSecretButton": "Novo segredo",
     "searchPlaceholder": "Buscar segredos por nome, descrição, projeto…",
@@ -3772,7 +3773,8 @@
       "public_key": "Chave pública",
       "private_key_pem": "Chave privada",
       "passphrase": "Frase de acesso",
-      "header": "Cabeçalho"
+      "header": "Cabeçalho",
+      "login_link": "Link de primeiro acesso"
     },
     "notRepeated": "Valor único",
     "showMembers": "Ver os {count}",
@@ -4258,7 +4260,9 @@
     "visibilitySharedAvulsoHint": "Quem pertence às entidades marcadas abaixo vê este segredo.",
     "hostCredHint": "Credencial de host: servidores podem entrar com ela. Vincule-os em “Onde fica”.",
     "passwordUserHint": "Com que usuário esta senha entra (opcional).",
-    "linkHostsLoginHint": "Cada servidor entra com o próprio usuário de login e passa a usar esta credencial."
+    "linkHostsLoginHint": "Cada servidor entra com o próprio usuário de login e passa a usar esta credencial.",
+    "loginLinkHint": "Opcional — link de convite ou de login que substitui a senha (ex.: convite do Coolify).",
+    "errorPasswordOrLoginLink": "Informe a senha ou o link de primeiro acesso."
   },
   "telemetry": {
     "tab": "Requisições",

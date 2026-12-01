@@ -35,6 +35,7 @@ export default function VaultEntryEditor({ secret, onClose }: { secret: Secret |
   const [appURL, setAppURL] = useState("");
   const [appUsername, setAppUsername] = useState("");
   const [appPassword, setAppPassword] = useState("");
+  const [appLoginLink, setAppLoginLink] = useState("");
   const [appNotes, setAppNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -72,6 +73,7 @@ export default function VaultEntryEditor({ secret, onClose }: { secret: Secret |
     setAppURL(str("url"));
     setAppUsername(str("username"));
     setAppPassword(str("password"));
+    setAppLoginLink(str("login_link"));
     setAppNotes(str("notes"));
   }, [secret, reveal]);
   /* eslint-enable react-hooks/set-state-in-effect */
@@ -86,7 +88,9 @@ export default function VaultEntryEditor({ secret, onClose }: { secret: Secret |
       case "sshkey":
         return JSON.stringify({ username: sshUsername, private_key_pem: sshPrivKey, public_key: sshPubKey });
       case "app_login": {
-        const obj: Record<string, string> = { app_name: appName, username: appUsername, password: appPassword };
+        const obj: Record<string, string> = { app_name: appName, username: appUsername };
+        if (appPassword) obj.password = appPassword;
+        if (appLoginLink) obj.login_link = appLoginLink;
         if (appURL) obj.url = appURL;
         if (appNotes) obj.notes = appNotes;
         return JSON.stringify(obj);
@@ -113,7 +117,7 @@ export default function VaultEntryEditor({ secret, onClose }: { secret: Secret |
         if (!sshPrivKey) return t("vault.errorPrivateKeyRequired");
         break;
       case "app_login":
-        if (!appName || !appUsername || !appPassword) return t("vault.errorAppLoginRequired");
+        if (!appName || !appUsername || (!appPassword && !appLoginLink)) return t("vault.errorAppLoginRequired");
         break;
     }
     return null;
@@ -201,6 +205,7 @@ export default function VaultEntryEditor({ secret, onClose }: { secret: Secret |
                   <ValueField label={t("share.fields.url")} value={appURL} onChange={setAppURL} />
                   <ValueField label={t("share.fields.username")} value={appUsername} onChange={setAppUsername} />
                   <ValueField label={t("share.fields.password")} value={appPassword} onChange={setAppPassword} />
+                  <ValueField label={t("share.fields.loginLink")} value={appLoginLink} onChange={setAppLoginLink} />
                   <ValueField label={t("share.fields.notes")} value={appNotes} onChange={setAppNotes} textarea />
                 </>
               )}

@@ -3279,7 +3279,8 @@
       "publicKey": "Public Key",
       "appName": "App Name",
       "url": "URL",
-      "notes": "Notes"
+      "notes": "Notes",
+      "loginLink": "First-access link"
     },
     "types": {
       "password": "password",
@@ -3671,7 +3672,7 @@
     "errorValueRequired": "Value is required.",
     "errorUsernamePasswordRequired": "Username and password are required.",
     "errorPrivateKeyRequired": "Private key is required.",
-    "errorAppLoginRequired": "App name, username, and password are required.",
+    "errorAppLoginRequired": "App name, username, and a password or first-access link are required.",
     "subtitle": "All secrets you can access. Personal secrets are owner-only; shared secrets follow role-based ACL.",
     "newSecretButton": "New secret",
     "searchPlaceholder": "Search secrets by name, description, project…",
@@ -3772,7 +3773,8 @@
       "public_key": "Public key",
       "private_key_pem": "Private key",
       "passphrase": "Passphrase",
-      "header": "Header"
+      "header": "Header",
+      "login_link": "First-access link"
     },
     "notRepeated": "Unique value",
     "showMembers": "Show all {count}",
@@ -4258,7 +4260,9 @@
     "visibilitySharedAvulsoHint": "Members of the entidades checked below see this secret.",
     "hostCredHint": "Host credential: servers can log in with it. Link them under “Where it lives”.",
     "passwordUserHint": "The user this password logs in as (optional).",
-    "linkHostsLoginHint": "Each server logs in with its own login user and starts using this credential."
+    "linkHostsLoginHint": "Each server logs in with its own login user and starts using this credential.",
+    "loginLinkHint": "Optional — an invitation or sign-in link that replaces the password (e.g. a Coolify invitation).",
+    "errorPasswordOrLoginLink": "Enter the password or the first-access link."
   },
   "telemetry": {
     "tab": "Requests",
