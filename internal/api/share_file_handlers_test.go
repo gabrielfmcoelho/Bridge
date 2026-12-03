@@ -535,3 +535,47 @@ func TestBacklogHandlers(t *testing.T) {
 		t.Fatalf("guest payload carries what it must not: %s", body)
 	}
 }
+
+// The topology preview answers what a link would show: names and relations,
+// an address only on request, and 404 for a project the caller can't see.
+func TestTopologyPreviewHandler(t *testing.T) {
+	f := newExchangeHandlerFixture(t)
+	pid := strconv.FormatInt(f.project, 10)
+	var svc, host int64
+	if err := f.d.SQL.QueryRow(`INSERT INTO services (nickname, project_id) VALUES ('app', ?) RETURNING id`, f.project).Scan(&svc); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.d.SQL.QueryRow(`INSERT INTO hosts (nickname, oficial_slug, hostname) VALUES ('vm', 'VM-01', '10.0.0.5') RETURNING id`).Scan(&host); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.d.SQL.Exec(`INSERT INTO service_host_links (service_id, host_id) VALUES (?, ?)`, svc, host); err != nil {
+		t.Fatal(err)
+	}
+	preview := func(r *http.Request) *httptest.ResponseRecorder {
+		r.SetPathValue("id", pid)
+		rec := httptest.NewRecorder()
+		f.bh.handleTopologyPreview(rec, r)
+		return rec
+	}
+	admin := func(url string) *http.Request {
+		r := f.as(f.owner, httptest.NewRequest(http.MethodGet, url, nil))
+		return r.WithContext(store.WithSystemScope(r.Context()))
+	}
+	rec := preview(admin("/api/projects/1/share-topology"))
+	got := decodeJSONAs[vault.BundleTopology](t, rec)
+	if rec.Code != http.StatusOK || len(got.Nodes) != 3 || strings.Contains(rec.Body.String(), "10.0.0.5") || strings.Contains(rec.Body.String(), "VM-01") {
+		t.Fatalf("preview: %d %s", rec.Code, rec.Body)
+	}
+	if rec := preview(admin("/api/projects/1/share-topology?addresses=true")); !strings.Contains(rec.Body.String(), "10.0.0.5") || strings.Contains(rec.Body.String(), "VM-01") {
+		t.Fatalf("preview with addresses: %d %s", rec.Code, rec.Body)
+	}
+	var sga int64
+	if err := f.d.SQL.QueryRow(`SELECT id FROM entidades WHERE slug = 'sga'`).Scan(&sga); err != nil {
+		t.Fatal(err)
+	}
+	outsider := f.as(f.other, httptest.NewRequest(http.MethodGet, "/api/projects/1/share-topology", nil))
+	outsider = outsider.WithContext(store.WithScope(outsider.Context(), store.Scope{EntidadeIDs: []int64{sga}}))
+	if rec := preview(outsider); rec.Code != http.StatusNotFound {
+		t.Fatalf("preview of a project the caller can't see: %d", rec.Code)
+	}
+}

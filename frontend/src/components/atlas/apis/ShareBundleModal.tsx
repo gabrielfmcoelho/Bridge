@@ -289,7 +289,7 @@ export default function ShareBundleModal({
     setSelWikiCols(cols);
     setSelWikiDocs(docs);
     setTitle(link.title || api.name);
-    setKeptItems(link.items.filter((it) => it.type === "file" || it.type === "issues" || (it.type === "api_doc" && it.ref_id !== api.id)).map(itemInput));
+    setKeptItems(link.items.filter((it) => it.type === "file" || it.type === "issues" || it.type === "topology" || (it.type === "api_doc" && it.ref_id !== api.id)).map(itemInput));
     setEditingId(link.id);
   }
 

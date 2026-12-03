@@ -3361,6 +3361,11 @@
     "tryAgain": "Tentar de novo",
     "tooMany": "Muitas tentativas neste link. Aguarde {minutes} min e tente de novo.",
     "tooManyLater": "Muitas tentativas neste link. Aguarde alguns minutos e tente de novo.",
+    "topology": {
+      "tab": "Topologia",
+      "asOfNow": "Como o projeto está montado agora: os serviços, onde rodam, os nomes que chegam a eles e o que fica na frente. Somente leitura.",
+      "empty": "Não há nada vinculado a este projeto para mostrar no momento."
+    },
     "backlog": {
       "tab": "Backlog",
       "asOfNow": "O quadro de trabalho do projeto como está agora: o que está em andamento vem primeiro. Clique em um item para ler a descrição.",
@@ -3430,7 +3435,8 @@
       "wiki": "Wiki",
       "secret": "Segredos",
       "file": "Arquivos",
-      "backlog": "Backlog"
+      "backlog": "Backlog",
+      "topology": "Topologia"
     },
     "status": {
       "live": "Ativo",
@@ -3476,6 +3482,20 @@
     "accessLog": "Histórico de acessos",
     "hideLog": "Ocultar histórico de acessos",
     "revealedBy": "Link revelado por {name}",
+    "topology": {
+      "share": "Compartilhar topologia",
+      "defaultTitle": "Topologia: {name}",
+      "existingHint": "O link continua o mesmo e mantém os outros itens. Para tirar a topologia de um link, edite-o em Compartilhamentos.",
+      "replaces": "Este link já mostra a topologia deste projeto: a opção abaixo substitui a atual.",
+      "showAddresses": "Mostrar endereços dos hosts",
+      "showAddressesHint": "Envia o endereço de cada host (em geral um IP interno). Desmarcado, só os nomes saem.",
+      "withAddresses": "com endereços",
+      "previewRules": "Só saem nomes, tipos, situação e relações. Hosts e serviços que você não vê nunca entram, mesmo que o projeto esteja ligado a eles.",
+      "previewWarning": "É exatamente isto que o destinatário vai ver, lido de novo a cada abertura do link. Os nomes de hosts, serviços e domínios saem como estão escritos no Bridge.",
+      "needLink": "Escolha o link que vai receber a topologia.",
+      "needPreview": "Aguarde a prévia carregar: ela mostra o que o destinatário vai ver.",
+      "added": "Topologia adicionada ao link"
+    },
     "backlog": {
       "share": "Compartilhar backlog",
       "defaultTitle": "Backlog: {name}",
@@ -3523,6 +3543,7 @@
       "addApi": "Adicionar API",
       "apiWhole": "Uma API adicionada aqui é compartilhada inteira; para compartilhar só algumas operações ou tags, edite o link pela página da API.",
       "backlogHint": "Para incluir o backlog de um projeto, use \"Compartilhar backlog\" no quadro de issues do projeto: lá aparece a prévia do que será lido.",
+      "topologyHint": "Para incluir a topologia de um projeto, use \"Compartilhar topologia\" na aba Topologia do projeto: lá aparece a prévia do que será visto.",
       "addWiki": "Páginas e coleções da wiki",
       "needItem": "O compartilhamento precisa de pelo menos um item.",
       "needPassphrase": "Digite a nova senha.",

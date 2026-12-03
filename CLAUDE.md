@@ -93,7 +93,7 @@ are `(asset_type, asset_id, entidade_id, relation)` with
 Postgres only (`internal/database/dialect.go`); `SSHCM_DB_DSN` is required.
 Migrations are Go string literals appended to the `migrationsPostgres` slice
 in `internal/database/migrations_postgres.go`, one `// Version N` comment
-per element, currently at **v139**. Use idempotent idioms:
+per element, currently at **v140**. Use idempotent idioms:
 `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`,
 `INSERT ... ON CONFLICT DO NOTHING`.
 A test about one migration must find it **by its content**, never as "the last
@@ -625,6 +625,24 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   (`focusSet`'s `front`, one hop). Services can be boxed by `manager`
   (`serviceManager`: Coolify when its sync knows the resource, else the
   orchestrator tool set by hand).
+- Topology on share links (v140, `internal/vault/share_topology.go`,
+  `internal/topology`): item type `topology` (ref_id = the project) shows a
+  guest the project's topology, read live at every opening, like `issues`.
+  The graph builder moved out of the handler into `internal/topology`
+  (`Build`, what `GET /api/graph` serves); `ProjectView` is the Go twin of the
+  frontend's `focusSet` for a project — change both. What leaves is an
+  **allowlist** (`ForGuest`): names, kinds, status, relations, a host's proxy
+  alias, a service's manager, a database's engine; never slugs, container
+  names, URLs or database names, and a host's address only when the owner
+  ticked it (`TopologySelector.Addresses`). It is built with the visibility of
+  the user who created the link (`ownerContext`), so a project shared between
+  entidades never shows the other side's hosts; an owner who lost their reach
+  shows nothing. One topology per project per link; a resent item keeps its
+  option (`keepTopologyOptions`). The owner previews the same read through
+  `GET /api/projects/{id}/share-topology`. UI: "Compartilhar topologia" on the
+  project's Topologia tab (`ShareTopologyDrawer`); the guest page renders it
+  with `TopologyGraph readOnly` inside a query client that fetches nothing
+  (`ShareTopology`): a guest has no session.
 - APISIX in the scan (`internal/sshtest/apisix.go`, part of the web probe): each
   running node — an OpenResty master whose `-p` prefix holds `apisix/` — is
   asked its **Control API** on localhost (address read from the generated

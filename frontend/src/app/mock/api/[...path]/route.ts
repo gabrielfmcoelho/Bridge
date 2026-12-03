@@ -17,7 +17,7 @@ import type {
   Host, Service, DNSRecord, DNSProxyAlias, Project, ApiCatalog, ExternalTool, Database, OSUpdateRun, OSUpdateResult, ReleaseReport, RiskWarning, WebRoute,
   VulnFinding, DependencyDetail, DependencyGroup,
   ShareBundleView, ShareBundleAccessEntry, ShareFile, ShareSubmission, SubmissionReceipt, SubmissionStatus,
-  ShareItemInput, IssuesSelector, BundleBacklog,
+  ShareItemInput, IssuesSelector, BundleBacklog, BundleTopology,
 } from "@/lib/types";
 import {
   db, resetDB, currentUser, switchUser, requestVisible, abilitiesForRequest,
@@ -277,6 +277,30 @@ function backlogItem(i: ShareItemInput): MockBundle["items"][number] | Response 
   if (!project || !projectVisible(project.id)) return notFound("share bundle item not found");
   if (!backlogStatusesValid(i.issues?.statuses)) return json({ error: BAD_STATUSES }, 400);
   return { type: "issues", ref_id: project.id, label: project.name, selector: JSON.stringify(i.issues ?? {}) };
+}
+
+// A "topology" item as the mock stores it, like backlogItem.
+function topologyItem(i: ShareItemInput): MockBundle["items"][number] | Response {
+  const project = db.projects.find((x) => x.id === i.ref_id);
+  if (!project || !projectVisible(project.id)) return notFound("share bundle item not found");
+  return { type: "topology", ref_id: project.id, label: project.name, selector: JSON.stringify(i.topology ?? {}) };
+}
+
+// What a link shows of a project's topology. ponytail: the project and its
+// services on one stand-in host — the mock has no graph; names and relations
+// only, the address when asked, as the real read.
+function topologyOf(projectId: number, addresses: boolean): BundleTopology | null {
+  const project = db.projects.find((x) => x.id === projectId);
+  if (!project) return null;
+  const services = db.services.filter((sv) => sv.project_id === projectId);
+  const nodes: BundleTopology["nodes"] = [{ id: `project-${projectId}`, type: "project", label: project.name, status: project.situacao, data: {} }];
+  const edges: BundleTopology["edges"] = [];
+  if (services.length) nodes.push({ id: "host-1", type: "host", label: "vm-apps-01", status: "active", data: { proxy: "Novo", ...(addresses ? { hostname: "10.0.100.58" } : {}) } });
+  for (const sv of services) {
+    nodes.push({ id: `service-${sv.id}`, type: "service", label: sv.nickname, data: { manager: "Coolify" } });
+    edges.push({ source: `service-${sv.id}`, target: `project-${projectId}`, label: "part of" }, { source: `service-${sv.id}`, target: "host-1", label: "runs on" });
+  }
+  return { project_id: projectId, project: project.name, nodes, edges };
 }
 
 // Wrong passphrases per bundle: the tenth locks the link for 15 minutes (429).
@@ -678,6 +702,7 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
       title: b.title, description: b.description, secrets, api_docs: [], wiki: [],
       files: files.map((f) => ({ id: f.id, name: f.filename, size_bytes: f.size_bytes })),
       backlogs: b.items.filter((it) => it.type === "issues").flatMap((it) => backlogOf(it.ref_id, JSON.parse(it.selector || "{}")) ?? []),
+      topologies: b.items.filter((it) => it.type === "topology").flatMap((it) => topologyOf(it.ref_id, JSON.parse(it.selector || "{}").addresses === true) ?? []),
       accepts_uploads: b.accepts_uploads, upload_max_files: b.upload_max_files || undefined, upload_max_bytes: b.upload_max_bytes || undefined,
     });
   }
@@ -725,6 +750,12 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
     const backlog = projectVisible(projectId) ? backlogOf(projectId, sel) : null;
     return backlog ? json(backlog) : notFound("project not found");
   }
+  // The owner's preview of a project's topology on a share link.
+  if (method === "GET" && segs[0] === "projects" && segs.length === 3 && segs[2] === "share-topology") {
+    const projectId = Number(segs[1]);
+    const topology = projectVisible(projectId) ? topologyOf(projectId, ["true", "1"].includes(qs.get("addresses") ?? "")) : null;
+    return topology ? json(topology) : notFound("project not found");
+  }
   // The project's board itself (its Acompanhamento tab). ponytail: read-only — the board's writes are not mocked.
   if (method === "GET" && segs[0] === "projects" && segs.length === 3 && segs[2] === "issues") {
     return json(paginate(db.issues.filter((i) => i.project_id === Number(segs[1])), qs.get("page"), qs.get("per_page")));
@@ -752,7 +783,7 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
       if (body.project_id != null && !projectResponsible(body.project_id)) return notFound("project not found");
       const stored: MockBundle["items"] = [];
       for (const i of items) {
-        const item = i.type === "issues" ? backlogItem(i) : {
+        const item = i.type === "issues" ? backlogItem(i) : i.type === "topology" ? topologyItem(i) : {
           type: i.type, ref_id: i.ref_id ?? 0, ref_key: i.ref_key,
           label: (i.type === "file" && db.shareFiles.find((f) => f.id === i.ref_id)?.filename) || i.ref_key || `#${i.ref_id}`,
         };
@@ -860,7 +891,7 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
       const next: MockBundle["items"] = [];
       for (const i of body.items ?? []) {
         // A backlog is always rebuilt: the request carries its filter, which may have changed.
-        const item = i.type === "issues" ? backlogItem(i) : old.get(`${i.type}:${i.ref_id ?? 0}:${i.ref_key ?? ""}`) ?? {
+        const item = i.type === "issues" ? backlogItem(i) : i.type === "topology" ? topologyItem(i) : old.get(`${i.type}:${i.ref_id ?? 0}:${i.ref_key ?? ""}`) ?? {
           type: i.type, ref_id: i.ref_id ?? 0, ref_key: i.ref_key, label: i.ref_key ?? `#${i.ref_id}`,
           selector: i.selector ? JSON.stringify(i.selector) : undefined,
         };

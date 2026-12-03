@@ -1694,6 +1694,10 @@ export const shareBundlesAPI = {
     api.put<import("./types").ShareBundleView>(`/api/share-bundles/${id}/items`, { items }),
   // What a link carrying this project's backlog with this filter shows a guest
   // right now. Anyone who sees the project (404 otherwise); 400: unknown status.
+  // What a link carrying this project's topology shows a guest right now, as
+  // the caller sees the project (404 when they don't).
+  previewTopology: (projectId: number, addresses: boolean) =>
+    api.get<import("./types").BundleTopology>(`/api/projects/${projectId}/share-topology?addresses=${addresses}`),
   previewBacklog: (projectId: number, filter: { statuses: string[]; assignees: boolean }) =>
     api.get<import("./types").BundleBacklog>(
       `/api/projects/${projectId}/share-backlog?${new URLSearchParams({ statuses: filter.statuses.join(","), assignees: String(filter.assignees) })}`,

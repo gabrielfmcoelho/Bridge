@@ -8203,8 +8203,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/topology.Graph"
                         }
                     },
                     "401": {
@@ -11990,6 +11989,59 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/api.ListEnvelope-vault_BundleView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/projects/{id}/share-topology": {
+            "get": {
+                "description": "Any role; the caller must see the project (404 otherwise). Exactly what a guest gets from a link carrying a \"topology\" item with these options, read now and as the caller sees it: the project, its services, APIs and databases, their hosts and DNS records, and the proxies and gateways in front. Only names, kinds, status and relations; a host's address only with addresses=true.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "share-bundles"
+                ],
+                "summary": "Preview a project's topology as a share link shows it",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Project ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Send host addresses",
+                        "name": "addresses",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/vault.BundleTopology"
                         }
                     },
                     "400": {
@@ -26528,6 +26580,12 @@ const docTemplate = `{
                 "title": {
                     "type": "string"
                 },
+                "topologies": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/vault.BundleTopology"
+                    }
+                },
                 "upload_max_bytes": {
                     "type": "integer"
                 },
@@ -32316,6 +32374,62 @@ const docTemplate = `{
                 }
             }
         },
+        "topology.Edge": {
+            "type": "object",
+            "properties": {
+                "derived": {
+                    "description": "Derived edges are not stored: host/DNS → project reached through one of\nthe project's services (the same rule the project page uses).",
+                    "type": "boolean"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "target": {
+                    "type": "string"
+                }
+            }
+        },
+        "topology.Graph": {
+            "type": "object",
+            "properties": {
+                "edges": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/topology.Edge"
+                    }
+                },
+                "nodes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/topology.Node"
+                    }
+                }
+            }
+        },
+        "topology.Node": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
         "vault.BundleAPIDocItem": {
             "type": "object",
             "properties": {
@@ -32456,6 +32570,14 @@ const docTemplate = `{
                 "selector": {
                     "$ref": "#/definitions/apicatalog.Selector"
                 },
+                "topology": {
+                    "description": "Topology is the options of a \"topology\" item (a project's topology):\nwhether host addresses go along. nil = the defaults (they don't).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/vault.TopologySelector"
+                        }
+                    ]
+                },
                 "type": {
                     "type": "string"
                 }
@@ -32475,7 +32597,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "selector": {
-                    "description": "raw JSON: an api_doc's selector, an issues item's filter",
+                    "description": "raw JSON: an api_doc's selector, an issues item's filter, a topology item's options",
                     "type": "string"
                 },
                 "type": {
@@ -32542,6 +32664,29 @@ const docTemplate = `{
                 },
                 "type": {
                     "type": "string"
+                }
+            }
+        },
+        "vault.BundleTopology": {
+            "type": "object",
+            "properties": {
+                "edges": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/topology.Edge"
+                    }
+                },
+                "nodes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/topology.Node"
+                    }
+                },
+                "project": {
+                    "type": "string"
+                },
+                "project_id": {
+                    "type": "integer"
                 }
             }
         },
@@ -32938,6 +33083,14 @@ const docTemplate = `{
                 },
                 "size_bytes": {
                     "type": "integer"
+                }
+            }
+        },
+        "vault.TopologySelector": {
+            "type": "object",
+            "properties": {
+                "addresses": {
+                    "type": "boolean"
                 }
             }
         }
