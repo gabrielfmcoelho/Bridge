@@ -176,3 +176,14 @@ func TestInternalAnswers(t *testing.T) {
 		t.Fatalf("InternalAnswers = %v; want %v", got, want)
 	}
 }
+
+// A lookup that fails for the connection's sake is not an answer: the name is
+// reported, never recorded as "not public". IP literals are skipped.
+func TestExternalTargets_LookupErrorIsNotAnAnswer(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // every lookup fails, none with "no such host"
+	items, unresolved := service.ExternalTargets(ctx, []string{"portal.pi.gov.br", "10.0.0.1"})
+	if len(items) != 0 || !reflect.DeepEqual(unresolved, []string{"portal.pi.gov.br"}) {
+		t.Fatalf("items = %+v, unresolved = %v; want no item and the name unresolved", items, unresolved)
+	}
+}

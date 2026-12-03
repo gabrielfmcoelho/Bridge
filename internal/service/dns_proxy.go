@@ -91,9 +91,11 @@ func (s *DNSService) RecordExternalScan(ctx context.Context, items []ExternalSca
 
 // ExternalTargets resolves each domain with this machine's resolver, the way
 // the native probe does (resolve): off the VPN that is the outside view. IP
-// literals are skipped; a name that doesn't resolve keeps an empty target.
-func ExternalTargets(ctx context.Context, domains []string) []ExternalScanItem {
-	items := make([]ExternalScanItem, 0, len(domains))
+// literals are skipped. A name the DNS says does not exist keeps an empty
+// target; one whose lookup failed (resolver down, timeout) comes back in
+// unresolved instead, so a flaky connection never records "not public".
+func ExternalTargets(ctx context.Context, domains []string) (items []ExternalScanItem, unresolved []string) {
+	items = make([]ExternalScanItem, 0, len(domains))
 	var (
 		mu  sync.Mutex
 		wg  sync.WaitGroup
@@ -107,14 +109,36 @@ func ExternalTargets(ctx context.Context, domains []string) []ExternalScanItem {
 		sem <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-sem }()
-			_, target := resolve(ctx, host)
+			target, ok := resolveSure(ctx, host)
 			mu.Lock()
 			defer mu.Unlock()
-			items = append(items, ExternalScanItem{Domain: domain, Target: target})
+			if ok {
+				items = append(items, ExternalScanItem{Domain: domain, Target: target})
+			} else {
+				unresolved = append(unresolved, domain)
+			}
 		})
 	}
 	wg.Wait()
-	return items
+	return items, unresolved
+}
+
+// resolveSure is resolve with a verdict: ok is false when three tries all
+// ended in a lookup error other than "no such host".
+func resolveSure(ctx context.Context, host string) (target string, ok bool) {
+	for range 3 {
+		if _, target = resolve(ctx, host); target != "" {
+			return target, true
+		}
+		lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		_, err := net.DefaultResolver.LookupHost(lctx, host)
+		cancel()
+		var dnsErr *net.DNSError
+		if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+			return "", true
+		}
+	}
+	return "", false
 }
 
 // InternalAnswers returns the domains whose target holds a private or

@@ -79,13 +79,26 @@ instead of resolving.`,
 			for i, d := range list.Data {
 				domains[i] = d.Domain
 			}
-			payload.Items = service.ExternalTargets(ctx, domains)
+			var unresolved []string
+			payload.Items, unresolved = service.ExternalTargets(ctx, domains)
+			if len(unresolved) > 0 {
+				sort.Strings(unresolved)
+				fmt.Fprintf(os.Stderr, "note: %d name(s) could not be looked up (resolver error) and are left as they were: %s\n", len(unresolved), strings.Join(unresolved, ", "))
+			}
+			if len(payload.Items) == 0 {
+				return fmt.Errorf("no name could be looked up: check this machine's connection and run again")
+			}
 		}
 		sort.Slice(payload.Items, func(i, j int) bool { return payload.Items[i].Domain < payload.Items[j].Domain })
 
-		if internal := service.InternalAnswers(payload.Items); len(internal) > 0 {
+		// shortcut: a quarter separates the two cases seen at SEAD — off the
+		// VPN a stray public name points at a private address (1 of 186), on
+		// it most names do (108 of 186). Revisit if a run lands in between.
+		if internal := service.InternalAnswers(payload.Items); len(internal)*4 > len(payload.Items) {
 			return fmt.Errorf("%d of %d names answered a private address (e.g. %s): this is the internal view — disconnect the VPN and run again",
 				len(internal), len(payload.Items), internal[0])
+		} else if len(internal) > 0 {
+			fmt.Fprintf(os.Stderr, "note: %d public name(s) answer a private address, recorded as is: %s\n", len(internal), strings.Join(internal, ", "))
 		}
 		if extScanDryRun {
 			enc := json.NewEncoder(os.Stdout)
