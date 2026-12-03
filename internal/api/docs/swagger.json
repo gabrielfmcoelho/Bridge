@@ -16320,6 +16320,120 @@
                 }
             }
         },
+        "/api/settings/routines": {
+            "get": {
+                "description": "Admin. The daily routine's settings: on or off, the time of day (HH:MM) and its timezone (IANA), whether it scans DNS and hosts, and the day and outcome of its last run.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "settings"
+                ],
+                "summary": "Daily routines",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.RoutineSettings"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Admin. Partial: an omitted field keeps its value. time must be HH:MM and timezone an IANA name (400 otherwise). Off by default.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "settings"
+                ],
+                "summary": "Set the daily routines",
+                "parameters": [
+                    {
+                        "description": "Settings",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.RoutineSettings"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.RoutineSettings"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/settings/routines/run": {
+            "post": {
+                "description": "Admin. Runs what the routine is set to scan, in the background, whether or not it is on and without counting as today's run. Answers 202 at once; the outcome lands in last_result.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "settings"
+                ],
+                "summary": "Run the daily routine now",
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/api.StatusResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/share-bundle/{token}": {
             "get": {
                 "description": "Public, no auth; the token is the capability. Returns the resolved contents, including decrypted secret payloads, and counts a view. \"files\" lists the files to download (GET .../files/{id}); \"backlogs\" holds each shared project board as it is now (items a person wrote, in board order, each with its markdown description); accepts_uploads says the guest may send .xlsx files back (POST .../submissions) within upload_max_files / upload_max_bytes. usage holds, per shared Keycloak key, its own last-30-days requests from SigNoz (absent when SigNoz is off). Unknown, expired, revoked and exhausted links all answer 404; a missing or wrong passphrase answers 401, and ten wrong ones lock the link for 15 minutes (429, like going past 60 requests a minute from one address). The passphrase goes percent-encoded in the X-Share-Passphrase header, never in the URL. Sent with Cache-Control: no-store and Referrer-Policy: no-referrer.",
@@ -22762,6 +22876,32 @@
                 }
             }
         },
+        "api.RoutineSettings": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "last_day": {
+                    "type": "string"
+                },
+                "last_result": {
+                    "type": "string"
+                },
+                "scan_dns": {
+                    "type": "boolean"
+                },
+                "scan_hosts": {
+                    "type": "boolean"
+                },
+                "time": {
+                    "type": "string"
+                },
+                "timezone": {
+                    "type": "string"
+                }
+            }
+        },
         "api.StatusResponse": {
             "type": "object",
             "properties": {
@@ -23842,6 +23982,12 @@
                     "type": "integer"
                 },
                 "obs_record_type": {
+                    "type": "string"
+                },
+                "obs_redirect": {
+                    "type": "string"
+                },
+                "obs_redirect_error": {
                     "type": "string"
                 },
                 "obs_status": {
@@ -24956,6 +25102,12 @@
                     "type": "integer"
                 },
                 "obs_record_type": {
+                    "type": "string"
+                },
+                "obs_redirect": {
+                    "type": "string"
+                },
+                "obs_redirect_error": {
                     "type": "string"
                 },
                 "obs_status": {
@@ -28472,6 +28624,12 @@
                 "obs_record_type": {
                     "type": "string"
                 },
+                "obs_redirect": {
+                    "type": "string"
+                },
+                "obs_redirect_error": {
+                    "type": "string"
+                },
                 "obs_status": {
                     "type": "string"
                 },
@@ -31016,6 +31174,10 @@
         "service.CertScanSummary": {
             "type": "object",
             "properties": {
+                "created": {
+                    "description": "Created counts redirect destinations added to the inventory.",
+                    "type": "integer"
+                },
                 "failed": {
                     "type": "integer"
                 },
@@ -31175,6 +31337,12 @@
                     "type": "integer"
                 },
                 "obs_record_type": {
+                    "type": "string"
+                },
+                "obs_redirect": {
+                    "type": "string"
+                },
+                "obs_redirect_error": {
                     "type": "string"
                 },
                 "obs_status": {

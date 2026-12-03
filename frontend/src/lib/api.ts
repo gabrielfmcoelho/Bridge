@@ -438,7 +438,7 @@ export type APISIXNode = {
 };
 
 export type WebServer = {
-  kind: "nginx" | "apache" | "php-fpm" | "kong" | "apisix";
+  kind: "nginx" | "apache" | "php-fpm" | "kong" | "apisix" | "traefik";
   container?: string;
   container_id?: string;
   container_image?: string;
@@ -853,6 +853,25 @@ export const hostChamadosAPI = {
 };
 
 // DNS
+/** The daily routine's settings (Settings › Rotinas). time is HH:MM in timezone (IANA); last_* are read-only. */
+export type RoutineSettings = {
+  enabled: boolean;
+  time: string;
+  timezone: string;
+  scan_dns: boolean;
+  scan_hosts: boolean;
+  last_day: string;
+  last_result: string;
+};
+
+export const routinesAPI = {
+  get: () => api.get<RoutineSettings>("/api/settings/routines"),
+  // Partial: an omitted field keeps its value. 400: bad time or timezone.
+  update: (data: Partial<Omit<RoutineSettings, "last_day" | "last_result">>) => api.put<RoutineSettings>("/api/settings/routines", data),
+  // Starts what the routine scans, now, in the background (202).
+  runNow: () => api.post<{ status: string }>("/api/settings/routines/run"),
+};
+
 export const dnsAPI = {
   list: () => api.getList<import("./types").DNSRecord>("/api/dns"),
   listPaginated: (params: Record<string, string>) => api.getListPaginated<import("./types").DNSRecord>(`/api/dns?${new URLSearchParams(params).toString()}`),

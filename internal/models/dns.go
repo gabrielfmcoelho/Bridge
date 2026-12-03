@@ -27,6 +27,10 @@ type DNSRecord struct {
 // usually a proxy's public address, so it need not match the linked host's
 // IP. Status codes are 0 when the port gave no HTTP answer. ObsStatus is one
 // of online / no_content / error / offline. ObservedAt nil = never probed.
+// ObsRedirect is where the name sends a visitor when that is another host
+// ("https://other.example/path", no query), "" otherwise; ObsRedirectError is
+// what is wrong with that destination's certificate ("" = fine or not https):
+// one hop, the destination's own redirects are not followed.
 type DNSObservation struct {
 	ObsRecordType  string     `json:"obs_record_type"`
 	ObsTarget      string     `json:"obs_target"`
@@ -34,6 +38,9 @@ type DNSObservation struct {
 	ObsHTTPSStatus int        `json:"obs_https_status"`
 	ObsStatus      string     `json:"obs_status"`
 	ObservedAt     *time.Time `json:"observed_at"`
+
+	ObsRedirect      string `json:"obs_redirect"`
+	ObsRedirectError string `json:"obs_redirect_error"`
 }
 
 // DNSExternal is the domain as resolved from outside the network, posted by

@@ -18,6 +18,7 @@ export function certLabel(d: DNSRecord, t: T): string {
     case "expired": return t("dns.certExpired");
     case "unreachable": return t("dns.certUnreachable");
     case "untrusted": return t("dns.certUntrusted");
+    case "redirect": return t("dns.certRedirect");
     case "unscanned": return t("dns.certUnscanned");
     case "none": return "";
   }
@@ -27,7 +28,7 @@ export default function CertBadge({ dns }: { dns: DNSRecord }) {
   const { t, formatDate } = useLocale();
   const state = certState(dns);
   if (state === "none") return <span className="text-[var(--text-faint)]">-</span>;
-  const title = dns.cert_error || (dns.cert_expires_at ? formatDate(dns.cert_expires_at) : undefined);
+  const title = dns.cert_error || (state === "redirect" ? `${dns.obs_redirect}: ${dns.obs_redirect_error}` : "") || (dns.cert_expires_at ? formatDate(dns.cert_expires_at) : undefined);
   return (
     <span title={title} className="inline-flex">
       <Badge color={certTone(state)}>{certLabel(dns, t)}</Badge>

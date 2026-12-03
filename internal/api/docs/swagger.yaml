@@ -431,6 +431,23 @@ definitions:
       total:
         type: integer
     type: object
+  api.RoutineSettings:
+    properties:
+      enabled:
+        type: boolean
+      last_day:
+        type: string
+      last_result:
+        type: string
+      scan_dns:
+        type: boolean
+      scan_hosts:
+        type: boolean
+      time:
+        type: string
+      timezone:
+        type: string
+    type: object
   api.StatusResponse:
     properties:
       status:
@@ -1162,6 +1179,10 @@ definitions:
       obs_https_status:
         type: integer
       obs_record_type:
+        type: string
+      obs_redirect:
+        type: string
+      obs_redirect_error:
         type: string
       obs_status:
         type: string
@@ -1917,6 +1938,10 @@ definitions:
       obs_https_status:
         type: integer
       obs_record_type:
+        type: string
+      obs_redirect:
+        type: string
+      obs_redirect_error:
         type: string
       obs_status:
         type: string
@@ -4302,6 +4327,10 @@ definitions:
         type: integer
       obs_record_type:
         type: string
+      obs_redirect:
+        type: string
+      obs_redirect_error:
+        type: string
       obs_status:
         type: string
       obs_target:
@@ -6059,6 +6088,9 @@ definitions:
     type: object
   service.CertScanSummary:
     properties:
+      created:
+        description: Created counts redirect destinations added to the inventory.
+        type: integer
       failed:
         type: integer
       observed:
@@ -6168,6 +6200,10 @@ definitions:
       obs_https_status:
         type: integer
       obs_record_type:
+        type: string
+      obs_redirect:
+        type: string
+      obs_redirect_error:
         type: string
       obs_status:
         type: string
@@ -18706,6 +18742,86 @@ paths:
       summary: Delete a role mapping
       tags:
       - integration-settings
+  /api/settings/routines:
+    get:
+      description: 'Admin. The daily routine''s settings: on or off, the time of day
+        (HH:MM) and its timezone (IANA), whether it scans DNS and hosts, and the day
+        and outcome of its last run.'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.RoutineSettings'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Daily routines
+      tags:
+      - settings
+    put:
+      consumes:
+      - application/json
+      description: 'Admin. Partial: an omitted field keeps its value. time must be
+        HH:MM and timezone an IANA name (400 otherwise). Off by default.'
+      parameters:
+      - description: Settings
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.RoutineSettings'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.RoutineSettings'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Set the daily routines
+      tags:
+      - settings
+  /api/settings/routines/run:
+    post:
+      description: Admin. Runs what the routine is set to scan, in the background,
+        whether or not it is on and without counting as today's run. Answers 202 at
+        once; the outcome lands in last_result.
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/api.StatusResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Run the daily routine now
+      tags:
+      - settings
   /api/share-bundle/{token}:
     get:
       description: 'Public, no auth; the token is the capability. Returns the resolved

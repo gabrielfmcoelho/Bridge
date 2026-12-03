@@ -7,20 +7,24 @@ import type { DNSRecord } from "./types";
 // (internal/store/dns.go): the card view filters client-side, the table view
 // server-side, and both have to show the same records.
 
-type CertFields = Pick<DNSRecord, "has_https" | "cert_expires_at" | "cert_error" | "cert_checked_at">;
+type CertFields = Pick<DNSRecord, "has_https" | "cert_expires_at" | "cert_error" | "cert_checked_at" | "obs_redirect_error">;
 
-export type CertState = "none" | "unscanned" | "unreachable" | "expired" | "critical" | "warning" | "untrusted" | "ok";
+// "redirect": the name's own certificate is fine, but it redirects to another
+// host whose certificate isn't — the visitor still gets a browser warning.
+export type CertState = "none" | "unscanned" | "unreachable" | "expired" | "critical" | "warning" | "untrusted" | "redirect" | "ok";
 
 const DAY = 86_400_000;
 
 export function certState(d: CertFields, now = Date.now()): CertState {
-  if (!d.cert_checked_at) return d.has_https ? "unscanned" : "none";
+  if (!d.cert_checked_at) return d.obs_redirect_error ? "redirect" : d.has_https ? "unscanned" : "none";
   if (!d.cert_expires_at) return "unreachable";
   const ms = Date.parse(d.cert_expires_at) - now;
   if (ms < 0) return "expired";
   if (ms < 7 * DAY) return "critical";
   if (ms < 30 * DAY) return "warning";
-  return d.cert_error ? "untrusted" : "ok";
+  if (d.cert_error) return "untrusted";
+  // Its own problems come first; a sound certificate still fails the visitor here.
+  return d.obs_redirect_error ? "redirect" : "ok";
 }
 
 /** Badge / indicator tone for a state. */
@@ -28,7 +32,8 @@ export function certTone(state: CertState): "success" | "warning" | "danger" | "
   switch (state) {
     case "ok": return "success";
     case "warning":
-    case "untrusted": return "warning";
+    case "untrusted":
+    case "redirect": return "warning";
     case "critical":
     case "expired":
     case "unreachable": return "danger";
@@ -61,7 +66,7 @@ export function matchesCertFilter(d: CertFields, filter: string, now = Date.now(
     case "expired": return !!d.cert_expires_at && Date.parse(d.cert_expires_at) < now;
     case "7": return expiresWithin(d, 7, now);
     case "30": return expiresWithin(d, 30, now);
-    case "error": return !!d.cert_error;
+    case "error": return !!d.cert_error || !!d.obs_redirect_error;
     case "unscanned": return d.has_https && !d.cert_checked_at;
     default: return true;
   }

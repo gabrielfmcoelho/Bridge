@@ -93,7 +93,7 @@ are `(asset_type, asset_id, entidade_id, relation)` with
 Postgres only (`internal/database/dialect.go`); `SSHCM_DB_DSN` is required.
 Migrations are Go string literals appended to the `migrationsPostgres` slice
 in `internal/database/migrations_postgres.go`, one `// Version N` comment
-per element, currently at **v140**. Use idempotent idioms:
+per element, currently at **v141**. Use idempotent idioms:
 `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`,
 `INSERT ... ON CONFLICT DO NOTHING`.
 A test about one migration must find it **by its content**, never as "the last
@@ -643,6 +643,38 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   project's Topologia tab (`ShareTopologyDrawer`); the guest page renders it
   with `TopologyGraph readOnly` inside a query client that fetches nothing
   (`ShareTopology`): a guest has no session.
+- DNS redirects (v141, `internal/service/dns_observe.go`): the DNS scan follows
+  a redirect **one hop** when it leaves the name (another host; http → https
+  on the same name and paths don't count). `obs_redirect` is where it leads,
+  without its query (it may carry a token); `obs_redirect_error` is what is
+  wrong with that destination's certificate (`probeCert`; "" = fine or not
+  https). A name with a sound certificate that redirects to a site with a bad
+  one is certificate state `redirect` (frontend `lib/dnsCert.ts`), counts in
+  the TLS error indicator and matches `cert=error`. A destination that lands
+  on one of our own hosts and isn't inventoried is created with that host's
+  entidades and a link to it (`DNSService.inventoryRedirect`); one elsewhere
+  (a login provider) is never listed, a trashed one never recreated.
+- Traefik in the scan (`internal/sshtest/traefik.go`, part of the web probe):
+  the applications behind Traefik only see their container's address, so the
+  names come from Traefik itself, wherever the `traefik` binary is (its
+  container). Its API on port 8080 when it answers (`/api/http/routers` and
+  `/api/http/services`; middlewares, where basic-auth users live, are not
+  asked), else only the `Host(...)` expressions of its file provider's
+  dynamic files — never the files. Web server kind `traefik`; a target
+  written as a Swarm service name resolves to its task container
+  (`containerIs`). Covers Easypanel (file provider on Swarm) and Coolify. Not
+  yet run against a live Traefik.
+- Daily routines (`internal/api/routines.go`, Settings › Rotinas, admin): once
+  a day at a set time in a set timezone (default 04:00 America/Fortaleza)
+  Bridge runs the DNS scan and starts a background scan run over the hosts
+  with a login that worked. **Off by default.** One goroutine ticks every
+  30 s; the instance that first writes today's date
+  (`AppSettingsRepo.Claim`, one statement) runs it, so a restart or a second
+  instance never runs a day twice. A missed time is caught up for two hours,
+  then waits for tomorrow. `POST /api/settings/routines/run` runs it now
+  without counting as today's. Settings live in `app_settings` (`routines`
+  JSON, `routines_last_day`, `routines_last_result`); `time/tzdata` is
+  embedded because minimal images ship no zoneinfo.
 - APISIX in the scan (`internal/sshtest/apisix.go`, part of the web probe): each
   running node — an OpenResty master whose `-p` prefix holds `apisix/` — is
   asked its **Control API** on localhost (address read from the generated

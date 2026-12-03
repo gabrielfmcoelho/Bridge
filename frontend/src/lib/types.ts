@@ -254,6 +254,10 @@ export interface DNSRecord {
   obs_https_status?: number;
   obs_status?: "" | "online" | "no_content" | "error" | "offline";
   observed_at?: string | null;
+  // Where the name sends a visitor when that is another host ("" = it doesn't),
+  // and what is wrong with that destination's certificate ("" = fine or not https).
+  obs_redirect?: string;
+  obs_redirect_error?: string;
   // The name as resolved from outside the network (`sshcm dns-external-scan`;
   // obs_target is Bridge's inside view). ext_observed_at null = never scanned
   // from outside; set with an empty ext_target = not public.

@@ -9,6 +9,7 @@ import IconButton from "@/components/ui/IconButton";
 import Icon from "@/components/ui/Icon";
 import Lozenge from "@/components/ui/Lozenge";
 import FormError from "@/components/ui/FormError";
+import StatusAlert from "@/components/ui/StatusAlert";
 import { ICON_PATHS } from "@/lib/icon-paths";
 import { proxyLabel } from "../../_components/ProxyBadge";
 import type { DNSRecord } from "@/lib/types";
@@ -59,7 +60,11 @@ export default function ObservationCard({ dns, canEdit }: { dns: DNSRecord; canE
             mono={!!dns.ext_target}
           />
           <Field label={t("dns.extLastCheck")} value={dns.ext_observed_at ? formatDateTime(dns.ext_observed_at) : ""} />
+          {dns.obs_redirect && <Field className="sm:col-span-2 md:col-span-3" label={t("dns.obsRedirect")} value={dns.obs_redirect} mono wrap />}
         </div>
+        {dns.obs_redirect_error && (
+          <StatusAlert variant="warning">{t("dns.obsRedirectError", { error: dns.obs_redirect_error })}</StatusAlert>
+        )}
         <p className="text-xs text-[var(--text-muted)]">{t("dns.observationHint")}</p>
       </div>
     </SectionCard>

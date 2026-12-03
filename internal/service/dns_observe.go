@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -36,10 +37,44 @@ func probeObservation(ctx context.Context, domain string, now time.Time) models.
 		o.ObsRecordType, o.ObsTarget = resolve(ctx, host)
 	}
 	target := strings.TrimSpace(domain)
-	o.ObsHTTPStatus = httpStatus(ctx, "http://"+target+"/")
-	o.ObsHTTPSStatus = httpStatus(ctx, "https://"+target+"/")
+	var httpTo, httpsTo string
+	o.ObsHTTPStatus, _, httpTo = httpProbe(ctx, "http://"+target+"/", 0)
+	o.ObsHTTPSStatus, _, httpsTo = httpProbe(ctx, "https://"+target+"/", 0)
 	o.ObsStatus = obsStatus(o.ObsHTTPStatus, o.ObsHTTPSStatus)
+	// Where a visitor ends up: the https answer first, as a browser tries it.
+	for _, hop := range [][2]string{{"https://" + target + "/", httpsTo}, {"http://" + target + "/", httpTo}} {
+		if to := leavesHost(hop[0], hop[1]); to != nil {
+			o.ObsRedirect = to.Scheme + "://" + to.Host + to.EscapedPath()
+			if to.Scheme == "https" {
+				o.ObsRedirectError = probeCert(ctx, to.Host, now).CertError
+			}
+			break
+		}
+	}
 	return o
+}
+
+// leavesHost returns where a redirect goes when it leaves the name: location
+// (a Location header, maybe relative) resolved against from, with another
+// host than from's. nil for no redirect, an unreadable one, or one that stays
+// on the same host (http → https, a path). The query and fragment are
+// dropped by the caller: they can carry tokens.
+func leavesHost(from, location string) *url.URL {
+	if location == "" {
+		return nil
+	}
+	base, err := url.Parse(from)
+	if err != nil {
+		return nil
+	}
+	to, err := base.Parse(location)
+	if err != nil || to.Hostname() == "" || (to.Scheme != "http" && to.Scheme != "https") {
+		return nil
+	}
+	if strings.EqualFold(to.Hostname(), base.Hostname()) {
+		return nil
+	}
+	return to
 }
 
 // resolve returns ("CNAME", target) when the name is an alias, else
@@ -64,25 +99,24 @@ func resolveWith(ctx context.Context, r *net.Resolver, host string) (kind, targe
 	return "A", strings.Join(addrs, ", ")
 }
 
-func httpStatus(ctx context.Context, url string) int {
-	code, _ := httpProbe(ctx, url, 0)
-	return code
-}
-
 // httpProbe is one request with observeClient (no redirect followed): the
-// status, and up to limit bytes of the body. 0 when nothing answered.
-func httpProbe(ctx context.Context, url string, limit int64) (int, string) {
+// status, up to limit bytes of the body, and the Location header of a
+// redirect. 0 when nothing answered.
+func httpProbe(ctx context.Context, url string, limit int64) (code int, body, location string) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return 0, ""
+		return 0, "", ""
 	}
 	resp, err := observeClient.Do(req)
 	if err != nil {
-		return 0, ""
+		return 0, "", ""
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, limit))
-	return resp.StatusCode, string(body)
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, limit))
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		location = resp.Header.Get("Location")
+	}
+	return resp.StatusCode, string(b), location
 }
 
 // obsStatus sums up the two ports the way the ETIPI inventory does: the best

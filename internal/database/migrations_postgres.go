@@ -2364,4 +2364,11 @@ var migrationsPostgres = []string{
 	`ALTER TABLE share_bundle_items DROP CONSTRAINT IF EXISTS share_bundle_items_item_type_check;
 	ALTER TABLE share_bundle_items ADD CONSTRAINT share_bundle_items_item_type_check
 		CHECK (item_type IN ('secret','api_doc','wiki_doc','wiki_collection','file','issues','topology'));`,
+
+	// Version 141: where a name redirects to when the redirect leaves it
+	// (another host), and what is wrong with that destination's certificate
+	// ('' = fine, or not https). A visitor follows the redirect, so a name
+	// with a valid certificate of its own can still end in a browser warning.
+	`ALTER TABLE dns_records ADD COLUMN IF NOT EXISTS obs_redirect TEXT NOT NULL DEFAULT '';
+	ALTER TABLE dns_records ADD COLUMN IF NOT EXISTS obs_redirect_error TEXT NOT NULL DEFAULT '';`,
 }
