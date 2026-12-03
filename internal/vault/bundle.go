@@ -79,6 +79,9 @@ type BundleItemInput struct {
 	RefID    int64                `json:"ref_id"`
 	RefKey   string               `json:"ref_key,omitempty"`
 	Selector *apicatalog.Selector `json:"selector,omitempty"`
+	// Issues is the filter of an "issues" item (a project's backlog): which
+	// board columns, and whether assignee names go along. nil = the defaults.
+	Issues *IssuesSelector `json:"issues,omitempty"`
 }
 
 // CreateBundleOpts mirrors CreateShareLinkOpts.
@@ -96,6 +99,15 @@ type CreateBundleOpts struct {
 	// or free text when the recipient isn't one. Both optional.
 	RecipientContactID *int64
 	RecipientLabel     string
+	// AcceptsUploads lets the guest send .xlsx files back (share_files.go); it
+	// needs a passphrase and an editor. UploadMaxFiles / UploadMaxBytes cap
+	// what the link takes (0 = the defaults; clamped to the ceilings).
+	AcceptsUploads bool
+	UploadMaxFiles int
+	UploadMaxBytes int64
+	// ProjectID ties the link to a project, whose responsible side then reads
+	// it and what it received. The actor must be on that side.
+	ProjectID *int64
 }
 
 // RenewBundleOpts controls a renew/extend operation. Renewing never changes the
@@ -116,7 +128,7 @@ type BundleItemView struct {
 	RefID    int64   `json:"ref_id"`
 	RefKey   string  `json:"ref_key,omitempty"` // string UUID for wiki items
 	Label    string  `json:"label"`
-	Selector *string `json:"selector,omitempty"` // raw JSON for api_doc
+	Selector *string `json:"selector,omitempty"` // raw JSON: an api_doc's selector, an issues item's filter
 }
 
 // BundleView is the owner-facing metadata projection (never the raw token).
@@ -144,6 +156,14 @@ type BundleView struct {
 	// Recoverable is true when the token (and passphrase) are stored encrypted,
 	// so an admin can reveal the link again.
 	Recoverable bool `json:"recoverable"`
+	// File exchange: whether the guest may send files back and within which
+	// caps, the project the link belongs to, and what has arrived so far.
+	AcceptsUploads   bool       `json:"accepts_uploads"`
+	UploadMaxFiles   int        `json:"upload_max_files"`
+	UploadMaxBytes   int64      `json:"upload_max_bytes"`
+	ProjectID        *int64     `json:"project_id,omitempty"`
+	SubmissionCount  int        `json:"submission_count"`
+	LastSubmissionAt *time.Time `json:"last_submission_at,omitempty"`
 }
 
 // BundleSecrets is what RevealBundle hands an admin: the raw token and the
@@ -229,6 +249,12 @@ type BundlePayload struct {
 	Secrets     []BundleSecretItem `json:"secrets"`
 	APIDocs     []BundleAPIDocItem `json:"api_docs"`
 	Wiki        []BundleWikiItem   `json:"wiki"`
+	Files       []BundleFileItem   `json:"files"`
+	Backlogs    []BundleBacklog    `json:"backlogs"`
+	// AcceptsUploads: the guest may send .xlsx files back, within the caps.
+	AcceptsUploads bool  `json:"accepts_uploads"`
+	UploadMaxFiles int   `json:"upload_max_files,omitempty"`
+	UploadMaxBytes int64 `json:"upload_max_bytes,omitempty"`
 }
 
 // RedeemMeta carries the anonymous network metadata captured when a bundle is
@@ -244,7 +270,10 @@ type RedeemMeta struct {
 // guest opening the link: when, from where (best-effort IP), with what
 // user-agent, and whether a passphrase gated it — no identity is recorded.
 // Action "reveal" is an admin reading the link and passphrase back; ActorName
-// says who.
+// says who. Action "denied" is a refused guest attempt, Detail the reason
+// (passphrase, expired, revoked, max_views). The file actions (file_download,
+// upload, submission_download, submission_status, submission_purge) carry the
+// file's name in Detail.
 type BundleAccessEntry struct {
 	AccessedAt     time.Time `json:"accessed_at"`
 	RemoteIP       string    `json:"remote_ip"`
@@ -253,6 +282,7 @@ type BundleAccessEntry struct {
 	Action         string    `json:"action"`
 	ActorName      string    `json:"actor_name,omitempty"`
 	SentTo         string    `json:"sent_to,omitempty"` // action 'send': the address mailed
+	Detail         string    `json:"detail,omitempty"`
 }
 
 // ownerScope is the WHERE fragment limiting share_bundles rows to the ones
@@ -325,9 +355,35 @@ func (r *SecretRepo) buildBundle(ctx context.Context, actor ActorContext, rawTok
 	// Validate access for every item and capture owner-facing labels (the view
 	// echoes them back so the create UI can confirm what's in the link). Shared
 	// with UpdateBundleItems; also enforces the non-empty rule.
-	itemViews, err := r.validateBundleItems(ctx, actor, items)
+	itemViews, err := r.validateBundleItems(ctx, actor, items, opts.AcceptsUploads)
 	if err != nil {
 		return nil, err
+	}
+	maxFiles, maxBytes := DefaultUploadMaxFiles, int64(DefaultUploadMaxBytes)
+	if opts.AcceptsUploads {
+		if actor.Role != "admin" && actor.Role != "editor" {
+			return nil, ErrSecretForbidden
+		}
+		// The link and its passphrase travel apart; without a real one,
+		// whoever holds the link could send files in the recipient's name.
+		if len(opts.Passphrase) < MinUploadPassphraseLen {
+			return nil, ErrBundlePassphraseRequired
+		}
+		if opts.UploadMaxFiles > 0 {
+			maxFiles = min(opts.UploadMaxFiles, maxUploadMaxFiles)
+		}
+		if opts.UploadMaxBytes > 0 {
+			maxBytes = min(opts.UploadMaxBytes, maxUploadMaxBytes)
+		}
+	}
+	var projectID any
+	if opts.ProjectID != nil {
+		if ok, err := r.onExchangeSide(ctx, actor, *opts.ProjectID); err != nil {
+			return nil, err
+		} else if !ok {
+			return nil, ErrBundleProjectNotFound
+		}
+		projectID = *opts.ProjectID
 	}
 
 	// expiresArg is what we store (NULL when NoExpiry); expiresView is echoed
@@ -390,10 +446,12 @@ func (r *SecretRepo) buildBundle(ctx context.Context, actor ActorContext, rawTok
 	id, err := database.InsertReturningID(tx,
 		`INSERT INTO share_bundles
 			(token_hash, title, description, expires_at, passphrase_hash, max_views, view_count, created_by,
-			 token_cipher, token_nonce, passphrase_cipher, passphrase_nonce, recipient_contact_id, recipient_label)
-		 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
+			 token_cipher, token_nonce, passphrase_cipher, passphrase_nonce, recipient_contact_id, recipient_label,
+			 accepts_uploads, upload_max_files, upload_max_bytes, project_id)
+		 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		hash, opts.Title, opts.Description, expiresArg, passphraseHash, maxViews, actor.UserID,
 		tokCipher, tokNonce, passCipher, passNonce, recipientID, recipientLabel,
+		opts.AcceptsUploads, maxFiles, maxBytes, projectID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("insert share bundle: %w", err)
@@ -417,6 +475,10 @@ func (r *SecretRepo) buildBundle(ctx context.Context, actor ActorContext, rawTok
 		Items:          itemViews,
 		RecipientLabel: recipientLabel,
 		Recoverable:    true,
+		AcceptsUploads: opts.AcceptsUploads,
+		UploadMaxFiles: maxFiles,
+		UploadMaxBytes: maxBytes,
+		ProjectID:      opts.ProjectID,
 	}
 	if recipientID != nil {
 		cid := *opts.RecipientContactID
@@ -430,14 +492,17 @@ func (r *SecretRepo) buildBundle(ctx context.Context, actor ActorContext, rawTok
 }
 
 // validateBundleItems checks every requested item's access and returns the
-// owner-facing labels. Enforces the non-empty rule and per-type ACL (secrets:
-// revealable; api_doc: exists; wiki: inside a shareable collection). Shared by
-// buildBundle (create/reissue) and UpdateBundleItems (edit).
-func (r *SecretRepo) validateBundleItems(ctx context.Context, actor ActorContext, items []BundleItemInput) ([]BundleItemView, error) {
-	if len(items) == 0 {
+// owner-facing labels. Enforces the non-empty rule (allowEmpty lifts it: a
+// link that takes files back may carry nothing) and per-type ACL (secrets:
+// revealable; api_doc: exists; wiki: inside a shareable collection; file: a
+// template in the actor's reach). Shared by buildBundle (create/reissue) and
+// UpdateBundleItems (edit).
+func (r *SecretRepo) validateBundleItems(ctx context.Context, actor ActorContext, items []BundleItemInput, allowEmpty bool) ([]BundleItemView, error) {
+	if len(items) == 0 && !allowEmpty {
 		return nil, ErrBundleEmpty
 	}
 	itemViews := make([]BundleItemView, 0, len(items))
+	backlogOf := map[int64]bool{} // one backlog per project: two would leave the link's filter ambiguous
 	for _, it := range items {
 		switch it.Type {
 		case BundleItemSecret:
@@ -485,6 +550,38 @@ func (r *SecretRepo) validateBundleItems(ctx context.Context, actor ActorContext
 				return nil, err
 			}
 			itemViews = append(itemViews, BundleItemView{Type: it.Type, RefKey: it.RefKey, Label: label})
+		case BundleItemFile:
+			f, err := r.template(ctx, actor, it.RefID)
+			if errors.Is(err, ErrShareFileNotFound) {
+				return nil, ErrBundleItemNotFound
+			}
+			if err != nil {
+				return nil, err
+			}
+			itemViews = append(itemViews, BundleItemView{Type: it.Type, RefID: it.RefID, Label: f.Filename})
+		case BundleItemIssues:
+			// Whoever sees the project's board may put it in a link; the filter
+			// must name columns the board has.
+			sel := IssuesSelector{}
+			if it.Issues != nil {
+				sel = *it.Issues
+			}
+			if _, err := sel.columns(); err != nil {
+				return nil, err
+			}
+			if backlogOf[it.RefID] {
+				return nil, ErrBundleInvalidItem
+			}
+			backlogOf[it.RefID] = true
+			name, err := r.projectForBacklog(ctx, it.RefID)
+			if errors.Is(err, ErrBundleProjectNotFound) {
+				return nil, ErrBundleItemNotFound
+			}
+			if err != nil {
+				return nil, err
+			}
+			raw := issuesSelectorJSON(it.Issues)
+			itemViews = append(itemViews, BundleItemView{Type: it.Type, RefID: it.RefID, Label: name, Selector: &raw})
 		default:
 			return nil, ErrBundleInvalidItem
 		}
@@ -503,6 +600,9 @@ func insertBundleItems(ctx context.Context, tx *sql.Tx, bundleID int64, items []
 				return err
 			}
 			selector = string(b)
+		}
+		if it.Type == BundleItemIssues {
+			selector = issuesSelectorJSON(it.Issues)
 		}
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO share_bundle_items (bundle_id, item_type, ref_id, ref_key, selector, sort_order)
@@ -527,7 +627,15 @@ func (r *SecretRepo) UpdateBundleItems(ctx context.Context, actor ActorContext, 
 		return nil, err
 	}
 
-	if _, err := r.validateBundleItems(ctx, actor, items); err != nil {
+	var acceptsUploads bool
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT accepts_uploads FROM share_bundles WHERE id = ?`, bundleID).Scan(&acceptsUploads); err != nil {
+		return nil, err
+	}
+	if err := r.keepIssuesFilters(ctx, bundleID, items); err != nil {
+		return nil, err
+	}
+	if _, err := r.validateBundleItems(ctx, actor, items, acceptsUploads); err != nil {
 		return nil, err
 	}
 
@@ -550,32 +658,43 @@ func (r *SecretRepo) UpdateBundleItems(ctx context.Context, actor ActorContext, 
 	return r.getBundleView(ctx, actor, bundleID)
 }
 
-// RedeemBundle is the public path: token-gated, no actor. Walks the same gate
-// ladder as RedeemShareLink, then LIVE-RESOLVES each item against current
-// data. Items whose source has since been deleted are skipped (graceful), not
-// fatal. Increments view_count on success.
-func (r *SecretRepo) RedeemBundle(ctx context.Context, token, passphrase string, meta RedeemMeta) (*BundlePayload, error) {
-	hash := secretshare.HashToken(token)
+// bundleGate is a link the public gate let through.
+type bundleGate struct {
+	id                 int64
+	title, description string
+	hasPassphrase      bool
+	acceptsUploads     bool
+	maxFiles           int
+	maxBytes           int64
+}
 
+// openBundle walks the gate ladder every public route shares: an unknown or
+// archived token is not-found, then revoked, expired and the passphrase. It
+// counts no view (RedeemBundle does). A refusal on a link that exists is
+// written to its access log with the reason, so the owner sees the attempts.
+func (r *SecretRepo) openBundle(ctx context.Context, token, passphrase string, meta RedeemMeta) (*bundleGate, error) {
 	var (
-		id          int64
-		title       string
-		description string
-		passHash    []byte
-		maxViews    sql.NullInt64
-		viewCount   int
-		expiresStr  sql.NullString
-		revoked     sql.NullTime
-		deleted     sql.NullTime
+		g          bundleGate
+		passHash   []byte
+		expiresStr sql.NullString
+		revoked    sql.NullTime
+		deleted    sql.NullTime
 	)
 	err := r.db.QueryRowContext(ctx,
-		`SELECT id, title, description, passphrase_hash, max_views, view_count, expires_at, revoked_at, deleted_at
-		   FROM share_bundles WHERE token_hash = ?`, hash,
-	).Scan(&id, &title, &description, &passHash, &maxViews, &viewCount, &expiresStr, &revoked, &deleted)
+		`SELECT id, title, description, passphrase_hash, expires_at, revoked_at, deleted_at,
+		        accepts_uploads, upload_max_files, upload_max_bytes
+		   FROM share_bundles WHERE token_hash = ?`, secretshare.HashToken(token),
+	).Scan(&g.id, &g.title, &g.description, &passHash, &expiresStr, &revoked, &deleted,
+		&g.acceptsUploads, &g.maxFiles, &g.maxBytes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrShareLinkNotFound
 	}
 	if err != nil {
+		return nil, err
+	}
+	g.hasPassphrase = len(passHash) > 0
+	refuse := func(reason string, err error) (*bundleGate, error) {
+		r.logRefusal(ctx, g.id, reason, meta)
 		return nil, err
 	}
 
@@ -585,22 +704,68 @@ func (r *SecretRepo) RedeemBundle(ctx context.Context, token, passphrase string,
 		return nil, ErrShareLinkNotFound
 	}
 	if revoked.Valid {
-		return nil, ErrShareLinkRevoked
+		return refuse("revoked", ErrShareLinkRevoked)
 	}
 	// NULL expires_at = never expires; only gate when a value is present.
 	if expiresStr.Valid {
 		expiresAt, _ := parseTime(expiresStr.String)
 		if time.Now().After(expiresAt) {
-			return nil, ErrShareLinkExpired
+			return refuse("expired", ErrShareLinkExpired)
 		}
 	}
-	if maxViews.Valid && viewCount >= int(maxViews.Int64) {
-		return nil, ErrShareLinkMaxViews
-	}
-	if len(passHash) > 0 {
-		if !verifyPassphrase(passphrase, passHash) {
+	if g.hasPassphrase {
+		// No passphrase at all is the guest page asking whether the link needs
+		// one, on every load: refused, but neither hashed nor logged as a try.
+		if passphrase == "" {
 			return nil, ErrShareLinkPassphraseBad
 		}
+		if !verifyPassphrase(passphrase, passHash) {
+			return refuse("passphrase", ErrShareLinkPassphraseBad)
+		}
+	}
+	return &g, nil
+}
+
+// logRefusal writes a refused guest attempt to the link's access log
+// (best-effort). A wrong passphrase is logged every time — each one is
+// evidence, and the handler's lock bounds them. A dead link (revoked, expired,
+// out of views) logs its reason at most once a minute: whoever still holds it
+// can't fill the table, and the log stays readable.
+func (r *SecretRepo) logRefusal(ctx context.Context, bundleID int64, reason string, meta RedeemMeta) {
+	if reason == "passphrase" {
+		_ = r.logBundleEvent(ctx, bundleID, "denied", reason, meta, false, nil)
+		return
+	}
+	_, _ = r.db.ExecContext(ctx,
+		`INSERT INTO share_bundle_access_log (bundle_id, action, detail, remote_ip, user_agent)
+		 SELECT ?, 'denied', ?, ?, ?
+		  WHERE NOT EXISTS (SELECT 1 FROM share_bundle_access_log
+		                     WHERE bundle_id = ? AND action = 'denied' AND detail = ?
+		                       AND accessed_at > CURRENT_TIMESTAMP - interval '1 minute')`,
+		bundleID, reason, meta.RemoteIP, meta.UserAgent, bundleID, reason)
+}
+
+// RedeemBundle is the public path: token-gated, no actor. Walks the gate
+// ladder (openBundle), takes one view, then LIVE-RESOLVES each item against
+// current data. Items whose source has since been deleted are skipped
+// (graceful), not fatal.
+func (r *SecretRepo) RedeemBundle(ctx context.Context, token, passphrase string, meta RedeemMeta) (*BundlePayload, error) {
+	g, err := r.openBundle(ctx, token, passphrase, meta)
+	if err != nil {
+		return nil, err
+	}
+	id, title, description := g.id, g.title, g.description
+	// Check and count in one statement: guests racing for the last view can't
+	// both get it.
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE share_bundles SET view_count = view_count + 1
+		  WHERE id = ? AND (max_views IS NULL OR view_count < max_views)`, id)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		r.logRefusal(ctx, id, "max_views", meta)
+		return nil, ErrShareLinkMaxViews
 	}
 
 	items, err := r.loadBundleItems(ctx, id)
@@ -608,7 +773,10 @@ func (r *SecretRepo) RedeemBundle(ctx context.Context, token, passphrase string,
 		return nil, err
 	}
 
-	payload := &BundlePayload{Title: title, Description: description, Secrets: []BundleSecretItem{}, APIDocs: []BundleAPIDocItem{}, Wiki: []BundleWikiItem{}}
+	payload := &BundlePayload{Title: title, Description: description, Secrets: []BundleSecretItem{}, APIDocs: []BundleAPIDocItem{}, Wiki: []BundleWikiItem{}, Files: []BundleFileItem{}, Backlogs: []BundleBacklog{}}
+	if g.acceptsUploads {
+		payload.AcceptsUploads, payload.UploadMaxFiles, payload.UploadMaxBytes = true, g.maxFiles, g.maxBytes
+	}
 	// Wiki items resolve live against Outline. Build one client on the first
 	// wiki item (nil if the integration is down — those items then skip
 	// gracefully, like a deleted secret/api_doc).
@@ -676,25 +844,37 @@ func (r *SecretRepo) RedeemBundle(ctx context.Context, token, passphrase string,
 				continue // deleted/missing/timeout — skip gracefully
 			}
 			payload.Wiki = append(payload.Wiki, *wi)
+		case BundleItemFile:
+			var f BundleFileItem
+			if err := r.db.QueryRowContext(ctx,
+				`SELECT filename, size_bytes FROM share_files WHERE id = ? AND kind = 'template' AND deleted_at IS NULL`,
+				it.refID).Scan(&f.Name, &f.SizeBytes); err != nil {
+				continue // deleted — skip gracefully
+			}
+			f.ID = it.id
+			payload.Files = append(payload.Files, f)
+		case BundleItemIssues:
+			var sel IssuesSelector
+			if it.selector != "" {
+				_ = json.Unmarshal([]byte(it.selector), &sel)
+			}
+			b, err := r.backlog(ctx, it.refID, sel)
+			if err != nil || b == nil {
+				continue // project gone — skip gracefully
+			}
+			payload.Backlogs = append(payload.Backlogs, *b)
 		}
-	}
-
-	if _, err := r.db.ExecContext(ctx,
-		`UPDATE share_bundles SET view_count = view_count + 1 WHERE id = ?`, id); err != nil {
-		return nil, err
 	}
 
 	// Record the anonymous access (network metadata only). Best-effort: a log
 	// failure must never block the reveal, so the error is swallowed.
-	_, _ = r.db.ExecContext(ctx,
-		`INSERT INTO share_bundle_access_log (bundle_id, remote_ip, user_agent, used_passphrase)
-		 VALUES (?, ?, ?, ?)`,
-		id, meta.RemoteIP, meta.UserAgent, len(passHash) > 0)
+	_ = r.logBundleEvent(ctx, id, "redeem", "", meta, g.hasPassphrase, nil)
 
 	return payload, nil
 }
 
 type bundleItemRow struct {
+	id       int64
 	itemType string
 	refID    int64
 	refKey   string
@@ -703,7 +883,7 @@ type bundleItemRow struct {
 
 func (r *SecretRepo) loadBundleItems(ctx context.Context, bundleID int64) ([]bundleItemRow, error) {
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT item_type, ref_id, ref_key, selector FROM share_bundle_items
+		`SELECT id, item_type, ref_id, ref_key, selector FROM share_bundle_items
 		  WHERE bundle_id = ? ORDER BY sort_order, id`, bundleID)
 	if err != nil {
 		return nil, err
@@ -713,7 +893,7 @@ func (r *SecretRepo) loadBundleItems(ctx context.Context, bundleID int64) ([]bun
 	for rows.Next() {
 		var it bundleItemRow
 		var refKey, sel sql.NullString
-		if err := rows.Scan(&it.itemType, &it.refID, &refKey, &sel); err != nil {
+		if err := rows.Scan(&it.id, &it.itemType, &it.refID, &refKey, &sel); err != nil {
 			return nil, err
 		}
 		if refKey.Valid {
@@ -739,7 +919,10 @@ const bundleViewColumns = `b.id, b.title, b.description, b.expires_at, b.passphr
 	COALESCE((SELECT c.email FROM contacts c WHERE c.id = b.recipient_contact_id), ''),
 	COALESCE((SELECT COALESCE(NULLIF(u.display_name, ''), u.username) FROM users u WHERE u.id = b.created_by), ''),
 	(SELECT MAX(l.accessed_at) FROM share_bundle_access_log l WHERE l.bundle_id = b.id AND l.action = 'redeem'),
-	(b.token_cipher IS NOT NULL)`
+	(b.token_cipher IS NOT NULL),
+	b.accepts_uploads, b.upload_max_files, b.upload_max_bytes, b.project_id,
+	(SELECT COUNT(*) FROM share_bundle_submissions s WHERE s.bundle_id = b.id),
+	(SELECT MAX(s.received_at) FROM share_bundle_submissions s WHERE s.bundle_id = b.id)`
 
 // scanBundleViews consumes rows selecting bundleViewColumns, then attaches each
 // bundle's item labels. Closes rows.
@@ -757,11 +940,20 @@ func (r *SecretRepo) scanBundleViews(ctx context.Context, rows *sql.Rows) ([]Bun
 			expires  sql.NullString
 			recID    sql.NullInt64
 			lastAcc  sql.NullTime
+			project  sql.NullInt64
+			lastSub  sql.NullTime
 		)
 		if err := rows.Scan(&v.ID, &v.Title, &v.Description, &expires, &passHash, &maxViews,
 			&v.ViewCount, &v.CreatedBy, &created, &revoked, &deleted,
-			&recID, &v.RecipientLabel, &v.RecipientName, &v.RecipientEmail, &v.CreatedByName, &lastAcc, &v.Recoverable); err != nil {
+			&recID, &v.RecipientLabel, &v.RecipientName, &v.RecipientEmail, &v.CreatedByName, &lastAcc, &v.Recoverable,
+			&v.AcceptsUploads, &v.UploadMaxFiles, &v.UploadMaxBytes, &project, &v.SubmissionCount, &lastSub); err != nil {
 			return nil, err
+		}
+		if project.Valid {
+			v.ProjectID = &project.Int64
+		}
+		if lastSub.Valid {
+			v.LastSubmissionAt = &lastSub.Time
 		}
 		if recID.Valid {
 			id := recID.Int64
@@ -1029,6 +1221,16 @@ func (r *SecretRepo) UpdateBundleDetails(ctx context.Context, actor ActorContext
 		}
 	}
 	if d.Passphrase != nil {
+		// A link that takes files keeps a real passphrase: it can change to
+		// another one, never to a short one or to none.
+		var acceptsUploads bool
+		if err := r.db.QueryRowContext(ctx,
+			`SELECT accepts_uploads FROM share_bundles WHERE id = ?`, bundleID).Scan(&acceptsUploads); err != nil {
+			return nil, err
+		}
+		if acceptsUploads && len(*d.Passphrase) < MinUploadPassphraseLen {
+			return nil, ErrBundlePassphraseRequired
+		}
 		if *d.Passphrase == "" {
 			set("passphrase_hash", nil)
 			set("passphrase_cipher", nil)
@@ -1057,7 +1259,7 @@ func (r *SecretRepo) UpdateBundleDetails(ctx context.Context, actor ActorContext
 }
 
 func (r *SecretRepo) labelItems(ctx context.Context, items []bundleItemRow) []BundleItemView {
-	var secretIDs, apiIDs []int64
+	var secretIDs, apiIDs, fileIDs, projectIDs []int64
 	var wikiItems []bundleItemRow
 	for _, it := range items {
 		switch it.itemType {
@@ -1067,12 +1269,18 @@ func (r *SecretRepo) labelItems(ctx context.Context, items []bundleItemRow) []Bu
 			apiIDs = append(apiIDs, it.refID)
 		case BundleItemWikiDoc, BundleItemWikiCollection:
 			wikiItems = append(wikiItems, it)
+		case BundleItemFile:
+			fileIDs = append(fileIDs, it.refID)
+		case BundleItemIssues:
+			projectIDs = append(projectIDs, it.refID)
 		}
 	}
 	// A lookup that fails leaves its items on the "(deleted)" label, as before.
 	secretNames, _ := r.secretNames(ctx, secretIDs)
 	apiNames, _ := store.NewAPICatalogRepo(r.db).NamesByID(ctx, apiIDs)
 	wikiNames := r.wikiTitles(ctx, wikiItems)
+	fileNames, _ := r.fileNames(ctx, fileIDs)
+	projectNames, _ := r.projectNames(ctx, projectIDs)
 
 	views := make([]BundleItemView, 0, len(items))
 	for _, it := range items {
@@ -1090,6 +1298,14 @@ func (r *SecretRepo) labelItems(ctx context.Context, items []bundleItemRow) []Bu
 			}
 		case BundleItemWikiDoc, BundleItemWikiCollection:
 			name, ok = wikiNames[wikiTitleKey(it)]
+		case BundleItemFile:
+			name, ok = fileNames[it.refID]
+		case BundleItemIssues:
+			name, ok = projectNames[it.refID]
+			if it.selector != "" {
+				s := it.selector
+				bv.Selector = &s
+			}
 		}
 		if ok {
 			bv.Label = name
@@ -1162,16 +1378,17 @@ func (r *SecretRepo) RevealBundle(ctx context.Context, actor ActorContext, bundl
 
 // BundleAccessLog returns a bundle's access-log rows (guest redemptions, admin
 // reveals and email sends), newest-first, hard-capped at the 500 most-recent.
-// Scoped by ownerScope: a missing or out-of-scope bundle yields
-// ErrBundleNotFound. Redemptions carry only network metadata; reveals and
-// sends name the actor, sends also the address.
+// Scoped by readScope (the owner, admins, the responsible side of the link's
+// project): a missing or out-of-scope bundle yields ErrBundleNotFound.
+// Redemptions carry only network metadata; reveals and sends name the actor,
+// sends also the address.
 func (r *SecretRepo) BundleAccessLog(ctx context.Context, actor ActorContext, bundleID int64) ([]BundleAccessEntry, error) {
-	if err := r.checkBundleScope(ctx, actor, bundleID); err != nil {
+	if err := r.checkBundleRead(ctx, actor, bundleID); err != nil {
 		return nil, err
 	}
 
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT l.accessed_at, l.remote_ip, l.user_agent, l.used_passphrase, l.action, l.sent_to,
+		`SELECT l.accessed_at, l.remote_ip, l.user_agent, l.used_passphrase, l.action, l.sent_to, l.detail,
 		        COALESCE(NULLIF(u.display_name, ''), u.username, '')
 		   FROM share_bundle_access_log l
 		   LEFT JOIN users u ON u.id = l.actor_user_id
@@ -1185,7 +1402,7 @@ func (r *SecretRepo) BundleAccessLog(ctx context.Context, actor ActorContext, bu
 	out := []BundleAccessEntry{}
 	for rows.Next() {
 		var e BundleAccessEntry
-		if err := rows.Scan(&e.AccessedAt, &e.RemoteIP, &e.UserAgent, &e.UsedPassphrase, &e.Action, &e.SentTo, &e.ActorName); err != nil {
+		if err := rows.Scan(&e.AccessedAt, &e.RemoteIP, &e.UserAgent, &e.UsedPassphrase, &e.Action, &e.SentTo, &e.Detail, &e.ActorName); err != nil {
 			return nil, err
 		}
 		out = append(out, e)

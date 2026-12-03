@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { globalIssuesAPI, usersAPI } from "@/lib/api";
 import { useLocale } from "@/contexts/LocaleContext";
@@ -23,9 +23,11 @@ export const issuesKey = (entityType: string, entityId: number) => ["issues", en
  * the kanban/table, an archived toggle and "+", plus the create/edit drawer.
  * Detail pages drop it into their Acompanhamento tab.
  */
-export default function IssuesBoard({ entityType, entityId, canEdit, alerts, openCreate, onCreateDone, fetcher }: {
+export default function IssuesBoard({ entityType, entityId, canEdit, alerts, openCreate, onCreateDone, fetcher, controls }: {
   entityType: string;
   entityId: number;
+  /** Header controls of the page's own, before the board's (a project's "Compartilhar backlog"). */
+  controls?: ReactNode;
   /** Where the issues come from, when it isn't the entity list — projects pass
    *  their project_id list, a superset that keeps pre-entity issues. Writes
    *  still go through the global issues API. */
@@ -85,6 +87,7 @@ export default function IssuesBoard({ entityType, entityId, canEdit, alerts, ope
     <>
       <SectionCard as="h3" title={t("issue.title")} count={visible.length} empty={visible.length === 0 ? t("issue.boardEmpty") : undefined} controls={
         <>
+          {controls}
           {issues.some((i) => i.archived) && (
             <IconButton
               variant={showArchived ? "active" : "default"}

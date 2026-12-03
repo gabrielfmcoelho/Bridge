@@ -307,10 +307,15 @@ func TestValidateAppLoginPayload(t *testing.T) {
 	if err := ValidateAppLoginPayload(good); err != nil {
 		t.Errorf("valid app_login payload should pass: %v", err)
 	}
+	invite := `{"app_name":"Coolify","username":"alice@x","login_link":"https://coolify/auth/link?token=t"}`
+	if err := ValidateAppLoginPayload(invite); err != nil {
+		t.Errorf("app_login with a login_link instead of a password should pass: %v", err)
+	}
 	cases := map[string]string{
 		"missing app_name": `{"username":"alice","password":"x"}`,
 		"missing username": `{"app_name":"Jira","password":"x"}`,
-		"missing password": `{"app_name":"Jira","username":"alice"}`,
+		"no way in":        `{"app_name":"Jira","username":"alice"}`,
+		"empty login_link": `{"app_name":"Jira","username":"alice","login_link":""}`,
 		"empty app_name":   `{"app_name":"","username":"a","password":"p"}`,
 		"not json":         `not json`,
 	}

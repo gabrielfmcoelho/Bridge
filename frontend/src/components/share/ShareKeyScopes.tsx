@@ -31,7 +31,7 @@ export default function ShareKeyScopes({ info }: { info: BundleKeyInfo }) {
         url ? (
           <div key={label} className="flex items-end gap-2">
             <Field label={label} value={url} mono wrap className="min-w-0 flex-1" />
-            <CopyButton value={url} size="sm" icon />
+            <CopyButton value={url} iconOnly />
           </div>
         ) : null,
       )}
@@ -57,7 +57,7 @@ export default function ShareKeyScopes({ info }: { info: BundleKeyInfo }) {
           </ul>
           <div className="mt-3 flex items-end gap-2">
             <Field label={t("share.key.scopeParam")} value={scopeParam} mono wrap className="min-w-0 flex-1" />
-            <CopyButton value={scopeParam} size="sm" icon />
+            <CopyButton value={scopeParam} iconOnly />
           </div>
         </div>
       )}

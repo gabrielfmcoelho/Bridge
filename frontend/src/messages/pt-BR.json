@@ -1518,7 +1518,8 @@
     "tab": {
       "commits": "Commits",
       "wiki": "Wiki",
-      "secrets": "Segredos"
+      "secrets": "Segredos",
+      "sheets": "Planilhas"
     },
     "profileTitle": "Projeto",
     "servicesTitle": "Serviços do projeto",
@@ -3264,9 +3265,9 @@
     "noContent": "Este link não possui mais nenhum conteúdo disponível.",
     "securityNotice": "Aviso de Segurança",
     "securityNoticeDesc": "Este é um link de compartilhamento temporário. Copie as credenciais necessárias e feche esta aba quando terminar.",
-    "secretTitle": "Segredo compartilhado",
-    "secretDesc": "Alguém compartilhou um segredo com você através de um link temporário.",
-    "protected": "Este link está protegido. Insira a senha para revelá-lo.",
+    "secretTitle": "Conteúdo compartilhado",
+    "secretDesc": "Este conteúdo foi compartilhado com você por um link temporário.",
+    "protected": "Este link está protegido. Informe a senha para abri-lo.",
     "passphrase": "Frase de acesso",
     "incorrectPassphrase": "Senha incorreta. Por favor, tente novamente.",
     "unlock": "Desbloquear",
@@ -3295,7 +3296,8 @@
       "publicKey": "Chave Pública",
       "appName": "Nome do App",
       "url": "URL",
-      "notes": "Notas"
+      "notes": "Notas",
+      "loginLink": "Link de primeiro acesso"
     },
     "types": {
       "password": "senha",
@@ -3353,7 +3355,62 @@
       "exhausted": "Esgotado"
     },
     "usage": "Uso",
-    "usageWindow": "últimos 30 dias, só as requisições desta chave"
+    "usageWindow": "últimos 30 dias, só as requisições desta chave",
+    "tryAgain": "Tentar de novo",
+    "tooMany": "Muitas tentativas neste link. Aguarde {minutes} min e tente de novo.",
+    "tooManyLater": "Muitas tentativas neste link. Aguarde alguns minutos e tente de novo.",
+    "backlog": {
+      "tab": "Backlog",
+      "asOfNow": "O quadro de trabalho do projeto como está agora: o que está em andamento vem primeiro. Clique em um item para ler a descrição.",
+      "empty": "Nenhum item nesta lista no momento.",
+      "noDescription": "Sem descrição",
+      "due": "até {date}",
+      "started": "iniciado em {date}",
+      "finished": "concluído em {date}",
+      "updated": "atualizado em {date}",
+      "assignees": "Responsáveis: {names}",
+      "truncated": "A lista foi cortada em 500 itens: o quadro tem mais itens do que os mostrados aqui."
+    },
+    "files": {
+      "tab": "Arquivos",
+      "code": "Código de conferência",
+      "download": {
+        "title": "Baixar modelos",
+        "desc": "Baixe as planilhas-modelo para preencher no seu computador.",
+        "action": "Baixar",
+        "named": "Baixar {name}"
+      },
+      "upload": {
+        "title": "Enviar planilhas preenchidas",
+        "limits": "Este link aceita até {count} arquivos, somente no formato .xlsx, com até {size} cada.",
+        "noReturn": "Depois de enviada, a planilha não pode ser baixada de volta por esta página. Guarde uma cópia no seu computador.",
+        "drop": "Arraste a planilha para cá ou clique para escolher",
+        "dropHint": "Somente .xlsx, com até {size}",
+        "change": "Clique para escolher outro arquivo",
+        "note": "Observação (opcional)",
+        "notePlaceholder": "Ex.: dados de outubro, versão corrigida",
+        "submit": "Enviar planilha",
+        "receiptTitle": "Planilha recebida",
+        "receipt": "{name}, recebida em {when}. Anote o código abaixo: ele identifica exatamente o arquivo que você enviou."
+      },
+      "sent": {
+        "title": "Já enviadas por este link",
+        "desc": "Nome, data e código de conferência de cada planilha recebida.",
+        "empty": "Nenhuma planilha enviada ainda."
+      },
+      "error": {
+        "not_xlsx": "Só são aceitas planilhas no formato .xlsx. Salve o arquivo como \"Pasta de Trabalho do Excel (.xlsx)\" e envie de novo.",
+        "has_macros": "A planilha contém macros ou conteúdo ativo (controles, objetos incorporados) e não pode ser recebida. Salve uma cópia simples em .xlsx, sem esses itens, e envie de novo.",
+        "has_external_links": "A planilha tem vínculos com outros arquivos ou conexões de dados externas e não pode ser recebida. Remova-os e envie de novo.",
+        "too_large": "O arquivo é maior que o limite deste link ({size}).",
+        "limit_reached": "Este link já recebeu todos os arquivos que aceita. Fale com quem enviou o link para liberar novos envios.",
+        "passphrase": "A senha deste link mudou. Recarregue a página e digite a nova senha.",
+        "gone": "Este link expirou ou não é mais válido. Peça um novo a quem o enviou.",
+        "busy": "Muitas tentativas em pouco tempo. Aguarde um minuto e tente de novo.",
+        "storage": "O recebimento de arquivos está indisponível no momento. Tente de novo mais tarde.",
+        "failed": "Não foi possível concluir. Verifique sua conexão e tente de novo."
+      }
+    }
   },
   "shares": {
     "title": "Compartilhamentos",
@@ -3369,7 +3426,9 @@
     "group": {
       "api": "Docs de API",
       "wiki": "Wiki",
-      "secret": "Segredos"
+      "secret": "Segredos",
+      "file": "Arquivos",
+      "backlog": "Backlog"
     },
     "status": {
       "live": "Ativo",
@@ -3415,6 +3474,29 @@
     "accessLog": "Histórico de acessos",
     "hideLog": "Ocultar histórico de acessos",
     "revealedBy": "Link revelado por {name}",
+    "backlog": {
+      "share": "Compartilhar backlog",
+      "defaultTitle": "Backlog: {name}",
+      "where": "Onde compartilhar",
+      "modeNew": "Criar um link novo",
+      "modeExisting": "Adicionar a um link existente",
+      "pickLink": "Escolha um link",
+      "existingHint": "O link continua o mesmo e mantém os outros itens. Para tirar o backlog de um link, edite-o em Compartilhamentos.",
+      "replaces": "Este link já mostra o backlog deste projeto: o filtro abaixo substitui o atual.",
+      "columns": "Colunas do quadro que entram no link",
+      "showAssignees": "Mostrar responsáveis",
+      "showAssigneesHint": "Envia o nome das pessoas atribuídas a cada item.",
+      "withAssignees": "com responsáveis",
+      "preview": "Prévia",
+      "previewRules": "Itens arquivados e itens criados a partir de alertas ou de vulnerabilidades nunca entram.",
+      "previewWarning": "É exatamente isto que o destinatário vai ler. As descrições saem como foram escritas: confira se nenhuma traz senha, endereço interno ou dado pessoal.",
+      "previewEmpty": "Nenhum item do quadro entra neste filtro agora. O link pode ser criado assim mesmo: o destinatário verá uma lista vazia até que itens sejam adicionados ao quadro.",
+      "needColumn": "Marque pelo menos uma coluna.",
+      "needLink": "Escolha o link que vai receber o backlog.",
+      "needPreview": "Aguarde a prévia carregar: ela mostra o que o destinatário vai ler.",
+      "addToLink": "Adicionar ao link",
+      "added": "Backlog adicionado ao link"
+    },
     "edit": {
       "title": "Editar compartilhamento",
       "sameLink": "O link continua o mesmo: quem já o tem mantém o acesso.",
@@ -3438,12 +3520,14 @@
       "addSecret": "Adicionar segredo",
       "addApi": "Adicionar API",
       "apiWhole": "Uma API adicionada aqui é compartilhada inteira; para compartilhar só algumas operações ou tags, edite o link pela página da API.",
+      "backlogHint": "Para incluir o backlog de um projeto, use \"Compartilhar backlog\" no quadro de issues do projeto: lá aparece a prévia do que será lido.",
       "addWiki": "Páginas e coleções da wiki",
       "needItem": "O compartilhamento precisa de pelo menos um item.",
       "needPassphrase": "Digite a nova senha.",
       "badMaxViews": "O limite de acessos deve ser um número inteiro a partir de 1.",
       "saved": "Compartilhamento atualizado",
-      "expiryDay": "1 dia a partir de agora"
+      "expiryDay": "1 dia a partir de agora",
+      "passRequired": "Um link que recebe arquivos precisa de senha: ela pode ser trocada, não removida."
     },
     "send": {
       "action": "Enviar por e-mail",
@@ -3455,7 +3539,89 @@
       "submit": "Enviar",
       "sentTitle": "Link enviado",
       "sentCount": "Enviado para {count} endereço(s).",
-      "loggedBy": "Enviado por e-mail por {name} para {to}"
+      "loggedBy": "Enviado por e-mail por {name} para {to}",
+      "hintNoPassphrase": "Cada endereço recebe um e-mail próprio com o link, sem a senha: passe a senha por outro canal (telefone, WhatsApp). Todo envio fica registrado no histórico de acessos.",
+      "passphraseGenerated": "O Bridge gerou esta senha e ela só aparece agora. Passe-a ao destinatário por outro canal (telefone, WhatsApp): o e-mail enviado pelo Bridge leva só o link.",
+      "passphraseOwn": "Passe a senha que você definiu ao destinatário por outro canal (telefone, WhatsApp): o e-mail enviado pelo Bridge leva só o link."
+    },
+    "files": {
+      "received": "Arquivos recebidos",
+      "count": "{n} de {max}",
+      "andLog": "Arquivos recebidos e histórico",
+      "empty": "Nenhum arquivo recebido ainda.",
+      "status": {
+        "received": "Recebido",
+        "downloaded": "Baixado",
+        "processed": "Importado",
+        "rejected": "Devolvido"
+      },
+      "purgedTag": "Conteúdo expurgado",
+      "keptUntil": "conteúdo guardado até {when}",
+      "guestNote": "Observação do remetente: {note}",
+      "download": "Baixar",
+      "markProcessed": "Marcar como importado",
+      "markRejected": "Devolver para correção",
+      "batchNumber": "Número do lote de importação",
+      "batchHint": "Opcional. Fica registrado junto do arquivo.",
+      "rejectReason": "Motivo da devolução",
+      "purge": "Expurgar conteúdo",
+      "purged": "Conteúdo expurgado",
+      "purgeConfirmTitle": "Expurgar o conteúdo de \"{name}\"?",
+      "purgeConfirmMessage": "O arquivo é apagado agora e não pode ser recuperado. O registro do recebimento e o código de conferência continuam.",
+      "gone": "O conteúdo deste arquivo já foi expurgado (retenção).",
+      "noStorage": "O armazenamento de arquivos (MinIO) não está configurado. Peça a um administrador para configurá-lo em Configurações › Integrações.",
+      "templates": "Modelos",
+      "templatesDesc": "As planilhas-modelo do projeto: cada envio leva as que você escolher.",
+      "templateDrop": "Arraste os modelos para cá ou clique para escolher",
+      "templateDropHint": "Qualquer tipo de arquivo, com até 20 MB cada",
+      "templateUploading": "Enviando…",
+      "templateAdd": "Adicionar modelo",
+      "templateAdded": "Modelo adicionado",
+      "templateTooLarge": "\"{name}\" tem mais de 20 MB.",
+      "templateDeleted": "Modelo excluído",
+      "templateDeleteMessage": "O arquivo é apagado e sai de todos os envios que o incluem.",
+      "downloadNamed": "Baixar {name}",
+      "deleteNamed": "Excluir {name}"
+    },
+    "delivery": {
+      "title": "Envios por órgão",
+      "desc": "Um link por órgão: ele baixa os modelos e devolve as planilhas preenchidas.",
+      "empty": "Nenhum envio ainda. Crie um para cada órgão.",
+      "new": "Novo envio",
+      "create": "Criar envio",
+      "state": {
+        "sent": "Enviado",
+        "opened": "Aberto",
+        "received": "Arquivos recebidos",
+        "expired": "Expirado",
+        "revoked": "Revogado"
+      },
+      "lastActivity": "última atividade em {when}",
+      "noActivity": "sem atividade",
+      "needRecipient": "Informe o destinatário: um contato ou um texto livre.",
+      "badMaxFiles": "O máximo de arquivos deve ser um número inteiro de 1 a {max}.",
+      "badMaxSize": "O tamanho máximo deve ser um número inteiro de 1 a {max} MB.",
+      "titleHint": "Aparece para quem abrir o link e no e-mail.",
+      "templates": "Modelos incluídos",
+      "noTemplates": "O projeto ainda não tem modelos: o link só vai receber arquivos.",
+      "passphraseHint": "A senha de acesso é gerada pelo Bridge e mostrada uma única vez, ao criar o envio. Passe-a ao órgão por outro canal: ela nunca vai no e-mail do link.",
+      "maxFiles": "Máximo de arquivos",
+      "maxSize": "Tamanho máximo por arquivo (MB)"
+    },
+    "log": {
+      "denied": "Acesso recusado: {detail}",
+      "file_download": "Modelo baixado: {detail}",
+      "upload": "Arquivo recebido: {detail}",
+      "submission_download": "{name} baixou {detail}",
+      "submission_status": "{name} registrou {detail}",
+      "submission_purge": "{name} expurgou {detail}",
+      "retention": "A retenção automática",
+      "reason": {
+        "passphrase": "senha incorreta",
+        "expired": "link expirado",
+        "revoked": "link revogado",
+        "max_views": "limite de acessos atingido"
+      }
     }
   },
   "entidades": {
@@ -3687,7 +3853,7 @@
     "errorValueRequired": "Valor é obrigatório.",
     "errorUsernamePasswordRequired": "Usuário e senha são obrigatórios.",
     "errorPrivateKeyRequired": "Chave privada é obrigatória.",
-    "errorAppLoginRequired": "Nome do app, usuário e senha são obrigatórios.",
+    "errorAppLoginRequired": "Nome do app, usuário e senha ou link de primeiro acesso são obrigatórios.",
     "subtitle": "Todos os segredos aos quais você tem acesso. Segredos pessoais são exclusivos do proprietário; segredos compartilhados seguem controle de acesso baseado em papéis (ACL).",
     "newSecretButton": "Novo segredo",
     "searchPlaceholder": "Buscar segredos por nome, descrição, projeto…",
@@ -3788,7 +3954,8 @@
       "public_key": "Chave pública",
       "private_key_pem": "Chave privada",
       "passphrase": "Frase de acesso",
-      "header": "Cabeçalho"
+      "header": "Cabeçalho",
+      "login_link": "Link de primeiro acesso"
     },
     "notRepeated": "Valor único",
     "showMembers": "Ver os {count}",
@@ -4274,7 +4441,9 @@
     "visibilitySharedAvulsoHint": "Quem pertence às entidades marcadas abaixo vê este segredo.",
     "hostCredHint": "Credencial de host: servidores podem entrar com ela. Vincule-os em “Onde fica”.",
     "passwordUserHint": "Com que usuário esta senha entra (opcional).",
-    "linkHostsLoginHint": "Cada servidor entra com o próprio usuário de login e passa a usar esta credencial."
+    "linkHostsLoginHint": "Cada servidor entra com o próprio usuário de login e passa a usar esta credencial.",
+    "loginLinkHint": "Opcional — link de convite ou de login que substitui a senha (ex.: convite do Coolify).",
+    "errorPasswordOrLoginLink": "Informe a senha ou o link de primeiro acesso."
   },
   "telemetry": {
     "tab": "Requisições",

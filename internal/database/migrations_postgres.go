@@ -2287,7 +2287,67 @@ var migrationsPostgres = []string{
 	// operations run on a key-only host with no stored password.
 	`ALTER TABLE hosts ADD COLUMN IF NOT EXISTS sudo_nopasswd BOOLEAN NOT NULL DEFAULT FALSE;`,
 
-	// Version 137: what a name resolves to from outside the network
+	// Version 137: files on share links. share_files is one row per stored
+	// file in either direction: a 'template' Bridge hands out (item_type
+	// 'file', ref_id → share_files.id; project_id puts it in a project's set)
+	// or a 'submission' a guest sent back. The content is in object storage
+	// under object_key, encrypted with the vault key (cipher_nonce); deleted_at
+	// marks content that is gone while the row and its fingerprint stay. A
+	// link with accepts_uploads takes files back, within its two caps;
+	// project_id ties it to a project, whose responsible side then sees it.
+	// The access log gains detail (file name, or why an attempt was refused)
+	// and the actions of this flow.
+	`CREATE TABLE IF NOT EXISTS share_files (
+		id           BIGSERIAL PRIMARY KEY,
+		kind         TEXT NOT NULL CHECK (kind IN ('template','submission')),
+		project_id   BIGINT REFERENCES projects(id) ON DELETE SET NULL,
+		object_key   TEXT NOT NULL UNIQUE,
+		filename     TEXT NOT NULL,
+		size_bytes   BIGINT NOT NULL,
+		sha256       TEXT NOT NULL,
+		content_type TEXT NOT NULL DEFAULT '',
+		cipher_nonce BYTEA NOT NULL,
+		created_by   BIGINT REFERENCES users(id) ON DELETE SET NULL,
+		created_at   TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		deleted_at   TIMESTAMPTZ
+	);
+	CREATE INDEX IF NOT EXISTS idx_share_files_project ON share_files (project_id) WHERE deleted_at IS NULL;
+	ALTER TABLE share_bundle_items DROP CONSTRAINT IF EXISTS share_bundle_items_item_type_check;
+	ALTER TABLE share_bundle_items ADD CONSTRAINT share_bundle_items_item_type_check
+		CHECK (item_type IN ('secret','api_doc','wiki_doc','wiki_collection','file'));
+	ALTER TABLE share_bundles ADD COLUMN IF NOT EXISTS accepts_uploads BOOLEAN NOT NULL DEFAULT FALSE;
+	ALTER TABLE share_bundles ADD COLUMN IF NOT EXISTS upload_max_files INTEGER NOT NULL DEFAULT 10;
+	ALTER TABLE share_bundles ADD COLUMN IF NOT EXISTS upload_max_bytes BIGINT NOT NULL DEFAULT 5242880;
+	ALTER TABLE share_bundles ADD COLUMN IF NOT EXISTS project_id BIGINT REFERENCES projects(id) ON DELETE SET NULL;
+	CREATE INDEX IF NOT EXISTS idx_share_bundles_project ON share_bundles (project_id) WHERE project_id IS NOT NULL;
+	CREATE TABLE IF NOT EXISTS share_bundle_submissions (
+		id          BIGSERIAL PRIMARY KEY,
+		bundle_id   BIGINT NOT NULL REFERENCES share_bundles(id) ON DELETE CASCADE,
+		file_id     BIGINT NOT NULL REFERENCES share_files(id) ON DELETE RESTRICT,
+		note        TEXT NOT NULL DEFAULT '',
+		received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		remote_ip   TEXT NOT NULL DEFAULT '',
+		user_agent  TEXT NOT NULL DEFAULT '',
+		status      TEXT NOT NULL DEFAULT 'received' CHECK (status IN ('received','downloaded','processed','rejected')),
+		status_note TEXT NOT NULL DEFAULT '',
+		status_by   BIGINT REFERENCES users(id) ON DELETE SET NULL,
+		status_at   TIMESTAMPTZ,
+		purge_after TIMESTAMPTZ NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS idx_share_bundle_submissions_bundle ON share_bundle_submissions (bundle_id, received_at DESC);
+	ALTER TABLE share_bundle_access_log ADD COLUMN IF NOT EXISTS detail TEXT NOT NULL DEFAULT '';
+	ALTER TABLE share_bundle_access_log DROP CONSTRAINT IF EXISTS share_bundle_access_log_action_check;
+	ALTER TABLE share_bundle_access_log ADD CONSTRAINT share_bundle_access_log_action_check
+		CHECK (action IN ('redeem','reveal','send','denied','file_download','upload','submission_download','submission_status','submission_purge'));`,
+
+	// Version 138: a project's backlog on a share link. Item type 'issues'
+	// references the project by ref_id; its filter (board columns, assignee
+	// names) is JSON in the selector column, like an api_doc's selector.
+	`ALTER TABLE share_bundle_items DROP CONSTRAINT IF EXISTS share_bundle_items_item_type_check;
+	ALTER TABLE share_bundle_items ADD CONSTRAINT share_bundle_items_item_type_check
+		CHECK (item_type IN ('secret','api_doc','wiki_doc','wiki_collection','file','issues'));`,
+
+	// Version 139: what a name resolves to from outside the network
 	// (ext_target, posted by `sshcm dns-external-scan`; ext_observed_at set
 	// with an empty target = not public), and the aliases that name the
 	// entry point behind a target, internal or external.

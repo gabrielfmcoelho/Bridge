@@ -10,17 +10,27 @@ import (
 )
 
 // scrubPath redacts share-link tokens from URL paths before they hit logs.
-// /api/share/{token} contains the SECRET CAPABILITY for the share link
-// (the token is also the HKDF salt — see secretshare). Logging it would
-// hand a copy to anyone with log access, defeating the D4 property.
+// /api/share/{token} and /api/share-bundle/{token} carry the SECRET
+// CAPABILITY for the share link (the token is also the HKDF salt — see
+// secretshare). Logging it would hand a copy to anyone with log access,
+// defeating the D4 property.
 //
-// Returns "/api/share/[REDACTED]" for any path under /api/share/; passes
-// other paths through unchanged. Cheap enough to apply unconditionally
-// at every log call site.
+// Returns "/api/share/[REDACTED]" for any path under /api/share/, and
+// "/api/share-bundle/[REDACTED]" plus whatever follows the token (/files/7,
+// /submissions: not secret) under /api/share-bundle/; passes other paths
+// through unchanged. Cheap enough to apply unconditionally at every log call
+// site.
 func scrubPath(path string) string {
-	const prefix = "/api/share/"
-	if strings.HasPrefix(path, prefix) {
-		return prefix + "[REDACTED]"
+	const legacy, bundle = "/api/share/", "/api/share-bundle/"
+	if strings.HasPrefix(path, legacy) {
+		return legacy + "[REDACTED]"
+	}
+	if rest, ok := strings.CutPrefix(path, bundle); ok {
+		_, tail, found := strings.Cut(rest, "/")
+		if found {
+			return bundle + "[REDACTED]/" + tail
+		}
+		return bundle + "[REDACTED]"
 	}
 	return path
 }

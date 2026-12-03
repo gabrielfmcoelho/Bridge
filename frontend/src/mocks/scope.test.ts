@@ -6,8 +6,8 @@
 // happen not to trip it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isVisible, computeAbilities, type Actor } from "./scope.ts";
-import type { Entidade } from "../lib/types.ts";
+import { isVisible, computeAbilities, onResponsibleSide, visibleScope, sharedBacklog, backlogStatusesValid, type Actor } from "./scope.ts";
+import type { Entidade, Issue } from "../lib/types.ts";
 
 const e = (id: number, name: string, parent_id: number | null): Entidade => ({
   id, name, slug: name.toLowerCase(), parent_id, description: "", created_at: "", updated_at: "",
@@ -48,6 +48,65 @@ test("editor in GovPI sees everything below (ancestor rule)", () => {
 test("admin sees all", () => {
   assert.equal(isVisible(tree, admin, sgpPeerRequest, null), true);
   assert.equal(isVisible(tree, admin, { requester_user_id: 999, requester_entidade_id: null }, null), true);
+});
+
+test("onResponsibleSide: editors at or above the responsible entidade, and admins", () => {
+  // A project whose responsible entidade is SGA (4).
+  assert.equal(onResponsibleSide(tree, { id: 11, role: "editor", entidadeIds: [4] }, 4), true);
+  assert.equal(onResponsibleSide(tree, editorGovPI, 4), true); // above sees what below sees
+  assert.equal(onResponsibleSide(tree, editorETIPI, 4), false); // another branch
+  assert.equal(onResponsibleSide(tree, { id: 12, role: "editor", entidadeIds: [5] }, 4), false); // a sibling
+  assert.equal(onResponsibleSide(tree, viewerSGA, 4), false); // in the entidade, but a viewer
+  assert.equal(onResponsibleSide(tree, admin, 4), true);
+  // No responsible entidade: admin-only.
+  assert.equal(onResponsibleSide(tree, editorGovPI, null), false);
+  assert.equal(onResponsibleSide(tree, admin, null), true);
+});
+
+test("a project's backlog: any role that sees the project's entidade, as the board itself", () => {
+  // A project whose responsible entidade is SGA (4).
+  assert.equal(visibleScope(tree, viewerSGA).has(4), true); // a viewer shares what they see
+  assert.equal(visibleScope(tree, editorGovPI).has(4), true);
+  assert.equal(visibleScope(tree, editorETIPI).has(4), false); // another branch: 404
+  assert.equal(visibleScope(tree, admin).has(4), true);
+});
+
+test("sharedBacklog: only what a person wrote, never archived, in the chosen columns", () => {
+  const issue = (id: number, status: string, o: Partial<Issue> = {}): Issue => ({
+    id, project_id: 1, service_id: null, entity_type: "project", entity_id: 1, title: `item ${id}`, description: "", status,
+    priority: "medium", assignee: "", source: "manual", source_ref: "", created_by: 1, position: 0, created_at: "", updated_at: "", ...o,
+  });
+  const board = [
+    issue(1, "done"),
+    issue(2, "todo", { position: 1, assignee_ids: [20, 10, 99] }),
+    issue(3, "todo", { position: 0, source: "canvas" }),
+    issue(4, "in_progress", { archived: true }),
+    issue(5, "todo", { source: "alert" }),
+    issue(6, "backlog", { source: "vuln" }),
+    issue(7, "review", { project_id: 2 }),
+    issue(8, "backlog", { expected_end_date: "2026-12-15" }),
+  ];
+  const users = [{ id: 10, display_name: "Ana" }, { id: 20, display_name: "Bruno" }];
+  const ids = (sel: Parameters<typeof sharedBacklog>[3]) => sharedBacklog(board, users, 1, sel).map((i) => i.id);
+
+  // No column named: every one but done. Board order, then position.
+  assert.deepEqual(ids({}), [8, 3, 2]);
+  assert.deepEqual(ids({ statuses: [] }), [8, 3, 2]);
+  assert.deepEqual(ids({ statuses: ["todo", "done"] }), [3, 2, 1]);
+  // The archived, alert and vulnerability items never go, whatever the filter.
+  assert.deepEqual(ids({ statuses: ["backlog", "todo", "in_progress", "review", "done"] }), [8, 3, 2, 1]);
+
+  // Names only when asked, sorted, and never an id or a creator.
+  const plain = sharedBacklog(board, users, 1, {});
+  assert.equal(plain.every((i) => i.assignees === undefined), true);
+  assert.deepEqual(Object.keys(plain[0]).sort(), ["assignees", "description", "end_date", "expected_end_date", "id", "priority", "start_date", "status", "title", "updated_at"]);
+  assert.equal(plain[0].expected_end_date, "2026-12-15");
+  const named = sharedBacklog(board, users, 1, { assignees: true });
+  assert.deepEqual(named.map((i) => i.assignees), [undefined, undefined, ["Ana", "Bruno"]]);
+
+  assert.equal(backlogStatusesValid(["todo", "done"]), true);
+  assert.equal(backlogStatusesValid(), true);
+  assert.equal(backlogStatusesValid(["todo", "archived"]), false);
 });
 
 test("computeAbilities: approve requires editor+ role and approver_entidade_id in scope", () => {

@@ -4,6 +4,7 @@
 package minio
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
@@ -115,6 +116,35 @@ func (c *Client) Put(ctx context.Context, key string, r io.Reader, contentType s
 		return 0, err
 	}
 	return info.Size, nil
+}
+
+// PutBytes stores data under key in one request (size known: no part is
+// buffered). The content type is opaque on purpose: callers that use this
+// store what they encrypted themselves.
+func (c *Client) PutBytes(ctx context.Context, key string, data []byte) error {
+	_, err := c.c.PutObject(ctx, c.s.Bucket, key, bytes.NewReader(data), int64(len(data)),
+		mc.PutObjectOptions{ContentType: "application/octet-stream"})
+	return err
+}
+
+// maxGetBytes bounds GetBytes: it is for small objects read whole.
+const maxGetBytes = 64 << 20
+
+// GetBytes reads the whole object at key (at most maxGetBytes).
+func (c *Client) GetBytes(ctx context.Context, key string) ([]byte, error) {
+	o, err := c.c.GetObject(ctx, c.s.Bucket, key, mc.GetObjectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	defer o.Close()
+	data, err := io.ReadAll(io.LimitReader(o, maxGetBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxGetBytes {
+		return nil, fmt.Errorf("object %q is larger than %d bytes", key, maxGetBytes)
+	}
+	return data, nil
 }
 
 // Exists says whether key is in the bucket (false, nil when it isn't).

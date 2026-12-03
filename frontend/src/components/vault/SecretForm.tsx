@@ -71,7 +71,7 @@ export default function SecretForm({ defaultScope, defaultParentId, onDone, onCa
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   // Per-type content.
-  const [f, setF] = useState({ value: "", username: "", password: "", sshUser: "", privKey: "", pubKey: "", appName: "", appUrl: "", notes: "" });
+  const [f, setF] = useState({ value: "", username: "", password: "", sshUser: "", privKey: "", pubKey: "", appName: "", appUrl: "", loginLink: "", notes: "" });
   const setField = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
   // env_var bundle.
   const [groupLabel, setGroupLabel] = useState("");
@@ -134,7 +134,7 @@ export default function SecretForm({ defaultScope, defaultParentId, onDone, onCa
     if (type === "app_login") {
       if (!f.appName) errors.appName = t("form.required");
       if (!f.username) errors.username = t("form.required");
-      if (!f.password) errors.password = t("form.required");
+      if (!f.password && !f.loginLink) errors.password = t("secretForm.errorPasswordOrLoginLink");
     }
   }
   const err = (k: string) => (attempted ? errors[k] : undefined);
@@ -145,7 +145,8 @@ export default function SecretForm({ defaultScope, defaultParentId, onDone, onCa
       case "cred": return JSON.stringify({ username: f.username, password: f.password });
       case "sshkey": return JSON.stringify({ username: f.sshUser, private_key_pem: f.privKey, public_key: f.pubKey });
       case "app_login": return JSON.stringify({
-        app_name: f.appName, username: f.username, password: f.password,
+        app_name: f.appName, username: f.username,
+        ...(f.password ? { password: f.password } : {}), ...(f.loginLink ? { login_link: f.loginLink } : {}),
         ...(f.appUrl ? { url: f.appUrl } : {}), ...(f.notes ? { notes: f.notes } : {}),
       });
       default: return "";
@@ -250,12 +251,18 @@ export default function SecretForm({ defaultScope, defaultParentId, onDone, onCa
             )}
             <Input label={t("share.fields.username")} required autoComplete="off" value={f.username}
               onChange={(e) => setField("username", e.target.value)} error={err("username")} aria-invalid={!!err("username")} />
-            <Input label={t("share.fields.password")} required type="password" autoComplete="new-password" value={f.password}
+            <Input label={t("share.fields.password")} required={type === "cred"} type="password" autoComplete="new-password" value={f.password}
               onChange={(e) => setField("password", e.target.value)} error={err("password")} aria-invalid={!!err("password")} />
             {type === "app_login" && (
-              <div className="sm:col-span-2">
-                <Input label={t("share.fields.notes")} value={f.notes} onChange={(e) => setField("notes", e.target.value)} />
-              </div>
+              <>
+                <div className="sm:col-span-2">
+                  <Input label={t("share.fields.loginLink")} type="password" autoComplete="off" value={f.loginLink}
+                    onChange={(e) => setField("loginLink", e.target.value)} placeholder="https://" hint={t("secretForm.loginLinkHint")} />
+                </div>
+                <div className="sm:col-span-2">
+                  <Input label={t("share.fields.notes")} value={f.notes} onChange={(e) => setField("notes", e.target.value)} />
+                </div>
+              </>
             )}
           </div>
         )}

@@ -85,9 +85,10 @@ var webCmd = &cobra.Command{
 			log.Printf("[osupdate] mark interrupted runs: %v", err)
 		}
 
-		// Background: clean up expired share links every hour (Phase 3 Task 3.4).
+		// Background: clean up expired share links every hour (Phase 3 Task 3.4),
+		// and purge the files links received once past their retention.
 		// Stops when ctx is cancelled (shutdown signal).
-		vault.NewShareLinkJanitor(db.SQL).Start(ctx)
+		vault.NewShareLinkJanitor(db.SQL).WithFiles(api.ShareFileStore(db)).Start(ctx)
 		// Background: write API token usage counts every minute.
 		auth.StartTokenUsageFlusher(ctx, db.SQL)
 

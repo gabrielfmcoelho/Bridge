@@ -1518,7 +1518,8 @@
     "tab": {
       "commits": "Commits",
       "wiki": "Wiki",
-      "secrets": "Secrets"
+      "secrets": "Secrets",
+      "sheets": "Workbooks"
     },
     "profileTitle": "Project",
     "servicesTitle": "Project services",
@@ -3264,9 +3265,9 @@
     "noContent": "This link no longer has any available content.",
     "securityNotice": "Security Notice",
     "securityNoticeDesc": "This is a temporary sharing link. Copy the necessary credentials and close this tab when finished.",
-    "secretTitle": "Shared secret",
-    "secretDesc": "Someone shared a secret with you through a short-lived link.",
-    "protected": "This link is protected. Enter the passphrase to reveal it.",
+    "secretTitle": "Shared content",
+    "secretDesc": "This content was shared with you through a short-lived link.",
+    "protected": "This link is protected. Enter the passphrase to open it.",
     "passphrase": "Passphrase",
     "incorrectPassphrase": "Incorrect passphrase. Please try again.",
     "unlock": "Unlock",
@@ -3295,7 +3296,8 @@
       "publicKey": "Public Key",
       "appName": "App Name",
       "url": "URL",
-      "notes": "Notes"
+      "notes": "Notes",
+      "loginLink": "First-access link"
     },
     "types": {
       "password": "password",
@@ -3353,7 +3355,62 @@
       "exhausted": "Used up"
     },
     "usage": "Usage",
-    "usageWindow": "last 30 days, this key's requests only"
+    "usageWindow": "last 30 days, this key's requests only",
+    "tryAgain": "Try again",
+    "tooMany": "Too many attempts on this link. Wait {minutes} min and try again.",
+    "tooManyLater": "Too many attempts on this link. Wait a few minutes and try again.",
+    "backlog": {
+      "tab": "Backlog",
+      "asOfNow": "The project's board as it is right now: what is in progress comes first. Select an item to read its description.",
+      "empty": "No items on this list right now.",
+      "noDescription": "No description",
+      "due": "due {date}",
+      "started": "started {date}",
+      "finished": "finished {date}",
+      "updated": "updated {date}",
+      "assignees": "Assigned to: {names}",
+      "truncated": "The list was cut at 500 items: the board has more items than shown here."
+    },
+    "files": {
+      "tab": "Files",
+      "code": "Check code",
+      "download": {
+        "title": "Download templates",
+        "desc": "Download the template workbooks to fill in on your computer.",
+        "action": "Download",
+        "named": "Download {name}"
+      },
+      "upload": {
+        "title": "Send filled workbooks",
+        "limits": "This link accepts up to {count} files, .xlsx only, up to {size} each.",
+        "noReturn": "Once sent, a workbook cannot be downloaded back from this page. Keep a copy on your computer.",
+        "drop": "Drag the workbook here or click to choose",
+        "dropHint": ".xlsx only, up to {size}",
+        "change": "Click to choose another file",
+        "note": "Note (optional)",
+        "notePlaceholder": "E.g. October data, corrected version",
+        "submit": "Send workbook",
+        "receiptTitle": "Workbook received",
+        "receipt": "{name}, received on {when}. Write down the code below: it identifies exactly the file you sent."
+      },
+      "sent": {
+        "title": "Already sent through this link",
+        "desc": "Name, date and check code of each workbook received.",
+        "empty": "No workbook sent yet."
+      },
+      "error": {
+        "not_xlsx": "Only .xlsx workbooks are accepted. Save the file as \"Excel Workbook (.xlsx)\" and send it again.",
+        "has_macros": "The workbook contains macros or active content (controls, embedded objects) and cannot be received. Save a plain .xlsx copy without them and send it again.",
+        "has_external_links": "The workbook links to other files or to external data connections and cannot be received. Remove them and send it again.",
+        "too_large": "The file is larger than this link's limit ({size}).",
+        "limit_reached": "This link has received all the files it accepts. Ask whoever sent the link to allow more.",
+        "passphrase": "This link's passphrase has changed. Reload the page and type the new one.",
+        "gone": "This link has expired or is no longer valid. Ask the sender for a new one.",
+        "busy": "Too many attempts in a short time. Wait a minute and try again.",
+        "storage": "Receiving files is unavailable right now. Try again later.",
+        "failed": "It could not be completed. Check your connection and try again."
+      }
+    }
   },
   "shares": {
     "title": "Shares",
@@ -3369,7 +3426,9 @@
     "group": {
       "api": "API docs",
       "wiki": "Wiki",
-      "secret": "Secrets"
+      "secret": "Secrets",
+      "file": "Files",
+      "backlog": "Backlog"
     },
     "status": {
       "live": "Live",
@@ -3415,6 +3474,29 @@
     "accessLog": "Access log",
     "hideLog": "Hide access log",
     "revealedBy": "Link revealed by {name}",
+    "backlog": {
+      "share": "Share backlog",
+      "defaultTitle": "{name} backlog",
+      "where": "Where to share it",
+      "modeNew": "Create a new link",
+      "modeExisting": "Add to an existing link",
+      "pickLink": "Choose a link",
+      "existingHint": "The link stays the same and keeps its other items. To take the backlog off a link, edit it in Shares.",
+      "replaces": "This link already shows this project's backlog: the filter below replaces the current one.",
+      "columns": "Board columns that go in the link",
+      "showAssignees": "Show assignees",
+      "showAssigneesHint": "Sends the names of the people each item is assigned to.",
+      "withAssignees": "with assignees",
+      "preview": "Preview",
+      "previewRules": "Archived items and items created from alerts or vulnerability findings are never included.",
+      "previewWarning": "This is exactly what the recipient will read. Descriptions go out as written: check that none holds a password, an internal address or personal data.",
+      "previewEmpty": "No board item matches this filter right now. The link can still be created: the recipient will see an empty list until items are added to the board.",
+      "needColumn": "Tick at least one column.",
+      "needLink": "Choose the link that will get the backlog.",
+      "needPreview": "Wait for the preview to load: it shows what the recipient will read.",
+      "addToLink": "Add to link",
+      "added": "Backlog added to the link"
+    },
     "edit": {
       "title": "Edit share",
       "sameLink": "The link stays the same: whoever has it keeps access.",
@@ -3438,12 +3520,14 @@
       "addSecret": "Add a secret",
       "addApi": "Add an API",
       "apiWhole": "An API added here is shared whole; to share only some operations or tags, edit the link from the API's page.",
+      "backlogHint": "To add a project's backlog, use \"Share backlog\" on the project's issue board: it previews what will be read.",
       "addWiki": "Wiki pages and collections",
       "needItem": "A share needs at least one item.",
       "needPassphrase": "Type the new passphrase.",
       "badMaxViews": "The view limit must be a whole number from 1 up.",
       "saved": "Share updated",
-      "expiryDay": "1 day from now"
+      "expiryDay": "1 day from now",
+      "passRequired": "A link that receives files needs a passphrase: it can be changed, not removed."
     },
     "send": {
       "action": "Send by email",
@@ -3455,7 +3539,89 @@
       "submit": "Send",
       "sentTitle": "Link sent",
       "sentCount": "Sent to {count} address(es).",
-      "loggedBy": "Sent by email by {name} to {to}"
+      "loggedBy": "Sent by email by {name} to {to}",
+      "hintNoPassphrase": "Each address gets its own email with the link, without the passphrase: pass the passphrase on by another channel (phone, WhatsApp). Every send is recorded in the access log.",
+      "passphraseGenerated": "Bridge generated this passphrase and it is shown only now. Pass it to the recipient by another channel (phone, WhatsApp): the email Bridge sends carries only the link.",
+      "passphraseOwn": "Pass the passphrase you set to the recipient by another channel (phone, WhatsApp): the email Bridge sends carries only the link."
+    },
+    "files": {
+      "received": "Received files",
+      "count": "{n} of {max}",
+      "andLog": "Received files and access log",
+      "empty": "No file received yet.",
+      "status": {
+        "received": "Received",
+        "downloaded": "Downloaded",
+        "processed": "Imported",
+        "rejected": "Returned"
+      },
+      "purgedTag": "Content purged",
+      "keptUntil": "content kept until {when}",
+      "guestNote": "Sender's note: {note}",
+      "download": "Download",
+      "markProcessed": "Mark as imported",
+      "markRejected": "Return for correction",
+      "batchNumber": "Import batch number",
+      "batchHint": "Optional. Recorded with the file.",
+      "rejectReason": "Reason for returning it",
+      "purge": "Purge content",
+      "purged": "Content purged",
+      "purgeConfirmTitle": "Purge the content of \"{name}\"?",
+      "purgeConfirmMessage": "The file is deleted now and cannot be recovered. The record of its receipt and its check code stay.",
+      "gone": "This file's content has already been purged (retention).",
+      "noStorage": "File storage (MinIO) is not configured. Ask an administrator to set it up in Settings › Integrations.",
+      "templates": "Templates",
+      "templatesDesc": "The project's template workbooks: each delivery carries the ones you choose.",
+      "templateDrop": "Drag the templates here or click to choose",
+      "templateDropHint": "Any file type, up to 20 MB each",
+      "templateUploading": "Uploading…",
+      "templateAdd": "Add template",
+      "templateAdded": "Template added",
+      "templateTooLarge": "\"{name}\" is larger than 20 MB.",
+      "templateDeleted": "Template deleted",
+      "templateDeleteMessage": "The file is deleted and drops out of every delivery that includes it.",
+      "downloadNamed": "Download {name}",
+      "deleteNamed": "Delete {name}"
+    },
+    "delivery": {
+      "title": "Deliveries by agency",
+      "desc": "One link per agency: it downloads the templates and sends the filled workbooks back.",
+      "empty": "No delivery yet. Create one for each agency.",
+      "new": "New delivery",
+      "create": "Create delivery",
+      "state": {
+        "sent": "Sent",
+        "opened": "Opened",
+        "received": "Files received",
+        "expired": "Expired",
+        "revoked": "Revoked"
+      },
+      "lastActivity": "last activity on {when}",
+      "noActivity": "no activity",
+      "needRecipient": "Say who it is for: a contact or free text.",
+      "badMaxFiles": "The maximum number of files must be a whole number from 1 to {max}.",
+      "badMaxSize": "The maximum size must be a whole number from 1 to {max} MB.",
+      "titleHint": "Shown to whoever opens the link and in the email.",
+      "templates": "Templates included",
+      "noTemplates": "The project has no templates yet: the link will only receive files.",
+      "passphraseHint": "Bridge generates the passphrase and shows it once, when the link is created. Pass it on by another channel: it never goes in the email with the link.",
+      "maxFiles": "Maximum number of files",
+      "maxSize": "Maximum size per file (MB)"
+    },
+    "log": {
+      "denied": "Access denied: {detail}",
+      "file_download": "Template downloaded: {detail}",
+      "upload": "File received: {detail}",
+      "submission_download": "{name} downloaded {detail}",
+      "submission_status": "{name} recorded {detail}",
+      "submission_purge": "{name} purged {detail}",
+      "retention": "Automatic retention",
+      "reason": {
+        "passphrase": "wrong passphrase",
+        "expired": "link expired",
+        "revoked": "link revoked",
+        "max_views": "view limit reached"
+      }
     }
   },
   "entidades": {
@@ -3687,7 +3853,7 @@
     "errorValueRequired": "Value is required.",
     "errorUsernamePasswordRequired": "Username and password are required.",
     "errorPrivateKeyRequired": "Private key is required.",
-    "errorAppLoginRequired": "App name, username, and password are required.",
+    "errorAppLoginRequired": "App name, username, and a password or first-access link are required.",
     "subtitle": "All secrets you can access. Personal secrets are owner-only; shared secrets follow role-based ACL.",
     "newSecretButton": "New secret",
     "searchPlaceholder": "Search secrets by name, description, project…",
@@ -3788,7 +3954,8 @@
       "public_key": "Public key",
       "private_key_pem": "Private key",
       "passphrase": "Passphrase",
-      "header": "Header"
+      "header": "Header",
+      "login_link": "First-access link"
     },
     "notRepeated": "Unique value",
     "showMembers": "Show all {count}",
@@ -4274,7 +4441,9 @@
     "visibilitySharedAvulsoHint": "Members of the entidades checked below see this secret.",
     "hostCredHint": "Host credential: servers can log in with it. Link them under “Where it lives”.",
     "passwordUserHint": "The user this password logs in as (optional).",
-    "linkHostsLoginHint": "Each server logs in with its own login user and starts using this credential."
+    "linkHostsLoginHint": "Each server logs in with its own login user and starts using this credential.",
+    "loginLinkHint": "Optional — an invitation or sign-in link that replaces the password (e.g. a Coolify invitation).",
+    "errorPasswordOrLoginLink": "Enter the password or the first-access link."
   },
   "telemetry": {
     "tab": "Requests",

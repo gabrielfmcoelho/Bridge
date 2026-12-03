@@ -3,6 +3,7 @@ package vault
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log"
 	"time"
 )
@@ -21,6 +22,9 @@ type ShareLinkJanitor struct {
 	interval time.Duration
 	grace    time.Duration
 	logger   *log.Logger // nil = default
+	// files opens the object storage of the files links received; nil = this
+	// janitor purges none (WithFiles sets it).
+	files func(context.Context) (FileStore, error)
 }
 
 // NewShareLinkJanitor wires defaults: 1 hour interval, 7-day grace.
@@ -46,6 +50,40 @@ func (j *ShareLinkJanitor) WithGrace(d time.Duration) *ShareLinkJanitor {
 	return j
 }
 
+// WithFiles makes the janitor also purge received files past their retention
+// (PurgeFiles), opening the object storage through open on every sweep: the
+// MinIO settings may change, or be switched on, while Bridge runs.
+func (j *ShareLinkJanitor) WithFiles(open func(context.Context) (FileStore, error)) *ShareLinkJanitor {
+	j.files = open
+	return j
+}
+
+// PurgeFiles deletes the content of every received file past its purge_after
+// and answers how many. Nothing to do (0, nil) without a store, or while
+// object storage is not configured.
+func (j *ShareLinkJanitor) PurgeFiles(ctx context.Context) (int, error) {
+	if j.files == nil {
+		return 0, nil
+	}
+	fs, err := j.files(ctx)
+	if errors.Is(err, ErrFilesUnavailable) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return (&SecretRepo{db: j.db}).PurgeDueSubmissions(ctx, fs)
+}
+
+// sweepFiles is PurgeFiles with the janitor's logging.
+func (j *ShareLinkJanitor) sweepFiles(ctx context.Context) {
+	if n, err := j.PurgeFiles(ctx); err != nil {
+		log.Printf("[share-janitor] purge received files: %v", err)
+	} else if n > 0 {
+		log.Printf("[share-janitor] purged %d received files past their retention", n)
+	}
+}
+
 // Start spawns the run loop. Returns immediately. Cancel ctx to stop.
 // Logs each successful sweep with the deleted count so operators have a
 // trail; logs errors at the same level so a permanently-broken janitor
@@ -59,6 +97,7 @@ func (j *ShareLinkJanitor) Start(ctx context.Context) {
 		} else if n > 0 {
 			log.Printf("[share-janitor] startup: archived %d expired share links", n)
 		}
+		j.sweepFiles(ctx)
 
 		t := time.NewTicker(j.interval)
 		defer t.Stop()
@@ -67,6 +106,7 @@ func (j *ShareLinkJanitor) Start(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
+				j.sweepFiles(ctx)
 				n, err := j.RunOnce(ctx)
 				if err != nil {
 					log.Printf("[share-janitor] sweep: %v", err)

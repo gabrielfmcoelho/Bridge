@@ -104,8 +104,8 @@ func TestBundle_AccessLogWrittenOnRedeem(t *testing.T) {
 }
 
 // TestBundle_AccessLogPassphraseGate verifies a gated (wrong-passphrase) redeem
-// writes NO log row, while a successful passphrase redeem records
-// used_passphrase=true.
+// is logged as a refusal — the owner sees the attempts — and never as a
+// redemption, while a successful passphrase redeem records used_passphrase=true.
 func TestBundle_AccessLogPassphraseGate(t *testing.T) {
 	env := newSecretTestEnv(t)
 	ctx := context.Background()
@@ -118,7 +118,7 @@ func TestBundle_AccessLogPassphraseGate(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	// Wrong passphrase: gated out, no log row.
+	// Wrong passphrase: gated out, logged as denied.
 	if _, err := env.repo.RedeemBundle(ctx, tok, "nope", vault.RedeemMeta{RemoteIP: "10.0.0.1"}); err != vault.ErrShareLinkPassphraseBad {
 		t.Fatalf("expected passphrase error, got %v", err)
 	}
@@ -126,8 +126,8 @@ func TestBundle_AccessLogPassphraseGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("access log after gate: %v", err)
 	}
-	if len(entries) != 0 {
-		t.Fatalf("gated redeem must not log, got %d rows", len(entries))
+	if len(entries) != 1 || entries[0].Action != "denied" || entries[0].Detail != "passphrase" || entries[0].RemoteIP != "10.0.0.1" {
+		t.Fatalf("gated redeem must log one refusal, got %+v", entries)
 	}
 
 	// Correct passphrase: logged with used_passphrase=true.
@@ -138,8 +138,8 @@ func TestBundle_AccessLogPassphraseGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("access log after success: %v", err)
 	}
-	if len(entries) != 1 || !entries[0].UsedPassphrase {
-		t.Fatalf("expected 1 row with used_passphrase=true, got %+v", entries)
+	if len(entries) != 2 || entries[0].Action != "redeem" || !entries[0].UsedPassphrase {
+		t.Fatalf("expected the redemption with used_passphrase=true on top, got %+v", entries)
 	}
 }
 

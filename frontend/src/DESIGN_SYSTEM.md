@@ -479,7 +479,7 @@ flush row lists.
 ## 14. Component Reference
 
 `components/ui/`: Avatar, AsyncPicker, Badge, Button, Card (+CardIcon), Checkbox, CheckboxList, ContactInput,
-CopyButton, DateTimeInput, Divider, Drawer, DrawerSection, DropdownMenu (+Item),
+CopyButton, DateTimeInput, Divider, Drawer, DrawerSection, DropZone (file drop area over a real, labelled file input), DropdownMenu (+Item),
 EmptyState, Field, FloatingActionButton, FormError, FormField, FormFooter, Icon, IconButton, Input,
 LinkedEntityList, ListToolbar, MarkdownEditor, Modal, NativeSelect, OperationOutput, PageHeader, Pagination,
 PillButton, RadioGroup, ResponsiveModal, SearchBadge, SectionHeading, Select, Skeleton (+Card/Table/Stats),
