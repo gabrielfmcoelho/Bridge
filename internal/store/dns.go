@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/database"
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/models"
@@ -21,7 +22,16 @@ func NewDNSRepo(db *sql.DB) *DNSRepo { return &DNSRepo{db: db} }
 
 const dnsCols = `id, domain, has_https, situacao, responsavel, observacoes, created_at, updated_at,
 	cert_not_before, cert_expires_at, cert_issuer, cert_subject, cert_sans, cert_error, cert_checked_at, deleted_at,
-	obs_record_type, obs_target, obs_http_status, obs_https_status, obs_status, observed_at`
+	obs_record_type, obs_target, obs_http_status, obs_https_status, obs_status, observed_at,
+	ext_target, ext_observed_at, ` + dnsProxyExpr + ` AS proxy`
+
+// dnsProxyExpr is models.DNSExternal.Proxy: the alias of one of the record's
+// external targets, else of an internal one (the outside answer is what the
+// public reaches), else "outros" when it has a target, "" when it has none.
+const dnsProxyExpr = `COALESCE(
+	(SELECT a.alias FROM dns_proxy_aliases a WHERE a.target = ANY(string_to_array(lower(dns_records.ext_target), ', ')) ORDER BY a.alias LIMIT 1),
+	(SELECT a.alias FROM dns_proxy_aliases a WHERE a.target = ANY(string_to_array(lower(dns_records.obs_target), ', ')) ORDER BY a.alias LIMIT 1),
+	CASE WHEN dns_records.ext_target <> '' OR dns_records.obs_target <> '' THEN '` + models.ProxyOther + `' ELSE '' END)`
 
 // dnsLive keeps trashed records out of every live read.
 const dnsLive = "dns_records.deleted_at IS NULL"
@@ -29,7 +39,8 @@ const dnsLive = "dns_records.deleted_at IS NULL"
 func scanDNS(scanner interface{ Scan(...any) error }, d *models.DNSRecord) error {
 	return scanner.Scan(&d.ID, &d.Domain, &d.HasHTTPS, &d.Situacao, &d.Responsavel, &d.Observacoes, &d.CreatedAt, &d.UpdatedAt,
 		&d.CertNotBefore, &d.CertExpiresAt, &d.CertIssuer, &d.CertSubject, &d.CertSANs, &d.CertError, &d.CertCheckedAt, &d.DeletedAt,
-		&d.ObsRecordType, &d.ObsTarget, &d.ObsHTTPStatus, &d.ObsHTTPSStatus, &d.ObsStatus, &d.ObservedAt)
+		&d.ObsRecordType, &d.ObsTarget, &d.ObsHTTPStatus, &d.ObsHTTPSStatus, &d.ObsStatus, &d.ObservedAt,
+		&d.ExtTarget, &d.ExtObservedAt, &d.Proxy)
 }
 
 // Create inserts a DNS record and sets d.ID.
@@ -133,6 +144,14 @@ func dnsWhere(ctx context.Context, f models.DNSFilter) ([]string, []any) {
 	case "unscanned":
 		where = append(where, "has_https = true AND cert_checked_at IS NULL")
 	}
+	switch f.Proxy {
+	case "":
+	case "none":
+		where = append(where, dnsProxyExpr+" = ''")
+	default:
+		where = append(where, dnsProxyExpr+" = ?")
+		args = append(args, f.Proxy)
+	}
 	vis, vargs := VisibleExpr(ctx, AssetDNS, "dns_records.id")
 	where = append(where, vis)
 	args = append(args, vargs...)
@@ -155,6 +174,7 @@ func (r *DNSRepo) ListFiltered(ctx context.Context, f models.DNSFilter) ([]model
 		// The main responsável contact (the old free-text column is retired).
 		"responsavel":     "(SELECT c.name FROM responsaveis rs JOIN contacts c ON c.id = rs.contact_id AND c.deleted_at IS NULL WHERE rs.entity_type = 'dns' AND rs.entity_id = dns_records.id AND rs.is_main LIMIT 1)",
 		"cert_expires_at": "cert_expires_at",
+		"proxy":           dnsProxyExpr,
 	}
 	sortCol := "domain"
 	if col, ok := allowedSorts[f.SortBy]; ok {
@@ -237,6 +257,59 @@ func (r *DNSRepo) SetObservation(ctx context.Context, id int64, o models.DNSObse
 		append([]any{o.ObsRecordType, o.ObsTarget, o.ObsHTTPStatus, o.ObsHTTPSStatus, o.ObsStatus, o.ObservedAt, id}, vargs...)...,
 	)
 	return err
+}
+
+// SetExternalTarget stores what a domain resolves to from outside the
+// network, by domain. False when no live record the caller can see holds it.
+// Like SetObservation, updated_at is left alone.
+func (r *DNSRepo) SetExternalTarget(ctx context.Context, domain, target string, at time.Time) (bool, error) {
+	vis, vargs := VisibleExpr(ctx, AssetDNS, "dns_records.id")
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE dns_records SET ext_target = ?, ext_observed_at = ? WHERE lower(domain) = lower(?) AND `+dnsLive+` AND `+vis,
+		append([]any{target, at, domain}, vargs...)...,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// ProxyAliases returns every proxy alias, by alias then target. Global
+// configuration: not scoped by entidade.
+func (r *DNSRepo) ProxyAliases(ctx context.Context) ([]models.DNSProxyAlias, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT target, alias FROM dns_proxy_aliases ORDER BY alias, target`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []models.DNSProxyAlias{}
+	for rows.Next() {
+		var a models.DNSProxyAlias
+		if err := rows.Scan(&a.Target, &a.Alias); err != nil {
+			return nil, err
+		}
+		list = append(list, a)
+	}
+	return list, rows.Err()
+}
+
+// ReplaceProxyAliases swaps the whole alias list (one tx).
+func (r *DNSRepo) ReplaceProxyAliases(ctx context.Context, list []models.DNSProxyAlias) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM dns_proxy_aliases`); err != nil {
+		return err
+	}
+	for _, a := range list {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO dns_proxy_aliases (target, alias) VALUES (?, ?)`, a.Target, a.Alias); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // Delete moves a DNS record to the trash (its links, tags and grants stay, so

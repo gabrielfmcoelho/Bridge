@@ -8,7 +8,8 @@ import Input from "@/components/ui/Input";
 import FormError from "@/components/ui/FormError";
 import { shareBundlesAPI, secretsAPI, outlineAPI, type OutlineDocumentNode } from "@/lib/api";
 import { useLocale } from "@/contexts/LocaleContext";
-import type { ApiCatalog } from "@/lib/types";
+import type { ApiCatalog, ShareItemInput } from "@/lib/types";
+import { itemInput } from "@/lib/shareBundles";
 import RecipientField, { EMPTY_RECIPIENT, recipientPayload } from "@/components/share/RecipientField";
 import { ShareLinkCreated, type SendTarget } from "@/components/share/ShareSendModal";
 
@@ -79,6 +80,24 @@ export function AccessLogPanel({ bundleId }: { bundleId: number }) {
               </span>
               <span>{t("shares.send.loggedBy", { name: e.actor_name || "—", to: e.sent_to || "—" })}</span>
             </li>
+          ) : e.action && e.action !== "redeem" ? (
+            // denied (detail: why) and the file events (detail: the file); a guest's carry
+            // its address, staff's their name (none: the retention sweep).
+            <li key={i} className={`flex items-center gap-2 text-2xs ${e.action === "denied" ? "text-[var(--danger)]" : "text-[var(--text-secondary)]"}`}>
+              <span className="text-[var(--text-faint)] shrink-0">
+                {new Date(e.accessed_at).toLocaleString()}
+              </span>
+              <span>
+                {t(`shares.log.${e.action}`, {
+                  name: e.actor_name || t("shares.log.retention"),
+                  detail: e.action === "denied"
+                    ? t(`shares.log.reason.${e.detail}`)
+                    // submission_status logs "<file>: <status>": the status gets its label.
+                    : (e.detail || "—").replace(/: (received|downloaded|processed|rejected)$/, (_, s) => `: ${t(`shares.files.status.${s}`)}`),
+                })}
+              </span>
+              {e.remote_ip && <span className="font-mono shrink-0 text-[var(--text-muted)]">{e.remote_ip}</span>}
+            </li>
           ) : (
             <li key={i} className="flex items-center gap-2 text-2xs text-[var(--text-secondary)]">
               <span className="text-[var(--text-faint)] shrink-0">
@@ -139,6 +158,9 @@ export default function ShareBundleModal({
   // When set, the top form is editing an existing link's items in place (same
   // URL) rather than creating a new one; `notice` shows a transient confirmation.
   const [editingId, setEditingId] = useState<number | null>(null);
+  // What the edited link carries that this picker doesn't show (other APIs, files,
+  // a project's backlog): resent as it is, or saving would take it off the link.
+  const [keptItems, setKeptItems] = useState<ShareItemInput[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
 
   const ops = useMemo(() => api.operations || [], [api.operations]);
@@ -267,6 +289,7 @@ export default function ShareBundleModal({
     setSelWikiCols(cols);
     setSelWikiDocs(docs);
     setTitle(link.title || api.name);
+    setKeptItems(link.items.filter((it) => it.type === "file" || it.type === "issues" || (it.type === "api_doc" && it.ref_id !== api.id)).map(itemInput));
     setEditingId(link.id);
   }
 
@@ -312,7 +335,7 @@ export default function ShareBundleModal({
       // Edit mode: replace the existing link's items in place (same URL). ttl/
       // passphrase/reuse don't apply — only the item set changes.
       if (editingId != null) {
-        await shareBundlesAPI.updateItems(editingId, items);
+        await shareBundlesAPI.updateItems(editingId, [...items, ...keptItems]);
         qc.invalidateQueries({ queryKey: linksKey });
         setNotice(t("atlas.apis.itemsUpdated"));
         setEditingId(null);

@@ -31,6 +31,7 @@ type dnsHandlers struct {
 //	@Param			has_hosts		query		string	false	"Linked to a host (yes, no)"
 //	@Param			has_services	query		string	false	"Linked to a service (yes, no)"
 //	@Param			cert			query		string	false	"Filter by certificate state"
+//	@Param			proxy			query		string	false	"Filter by proxy: an alias, outros (a target no alias claims) or none (no target)"
 //	@Param			sort_by			query		string	false	"Sort column"
 //	@Param			sort_dir		query		string	false	"Sort direction (asc, desc)"
 //	@Param			page			query		int		false	"Page (1-based)"
@@ -49,6 +50,7 @@ func (h *dnsHandlers) handleList(w http.ResponseWriter, r *http.Request) {
 		HasHosts:    r.URL.Query().Get("has_hosts"),
 		HasServices: r.URL.Query().Get("has_services"),
 		Cert:        r.URL.Query().Get("cert"),
+		Proxy:       r.URL.Query().Get("proxy"),
 		SortBy:      r.URL.Query().Get("sort_by"),
 		SortDir:     r.URL.Query().Get("sort_dir"),
 		Page:        pp.Page,
@@ -351,6 +353,94 @@ func (h *dnsHandlers) handleCertScan(w http.ResponseWriter, r *http.Request) {
 	jsonOK(w, rec)
 }
 
+// proxyAliasesBody is the proxy alias list on the wire, both ways.
+type proxyAliasesBody struct {
+	Aliases []models.DNSProxyAlias `json:"aliases"`
+}
+
+// handleListProxyAliases godoc
+//
+//	@Summary		List the proxy aliases
+//	@Description	Any role. Each alias names the entry point behind one target (an address or a CNAME target); several targets may share an alias. A record's proxy is the alias of one of its external targets, else of an internal one.
+//	@Tags			dns
+//	@Produce		json
+//	@Success		200	{object}	proxyAliasesBody
+//	@Failure		401	{object}	httpx.ErrorResponse
+//	@Router			/api/dns/proxy-aliases [get]
+func (h *dnsHandlers) handleListProxyAliases(w http.ResponseWriter, r *http.Request) {
+	list, err := h.dns.ProxyAliases(r.Context())
+	if err != nil {
+		jsonServerError(w, r, "failed to list proxy aliases", err)
+		return
+	}
+	jsonOK(w, proxyAliasesBody{Aliases: list})
+}
+
+// handleSetProxyAliases godoc
+//
+//	@Summary		Replace the proxy aliases
+//	@Description	Admin. The whole list is swapped. A blank target or alias, a target listed twice, or the reserved aliases outros / none answer 400.
+//	@Tags			dns
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		proxyAliasesBody	true	"The new list"
+//	@Success		200		{object}	proxyAliasesBody
+//	@Failure		400		{object}	httpx.ErrorResponse
+//	@Failure		401		{object}	httpx.ErrorResponse
+//	@Failure		403		{object}	httpx.ErrorResponse
+//	@Router			/api/dns/proxy-aliases [put]
+func (h *dnsHandlers) handleSetProxyAliases(w http.ResponseWriter, r *http.Request) {
+	var req proxyAliasesBody
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	list, err := h.dns.SetProxyAliases(r.Context(), req.Aliases)
+	if errors.Is(err, service.ErrDNSProxyInput) {
+		jsonError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err != nil {
+		jsonServerError(w, r, "failed to save proxy aliases", err)
+		return
+	}
+	jsonOK(w, proxyAliasesBody{Aliases: list})
+}
+
+// externalScanBody is what `sshcm dns-external-scan` posts.
+type externalScanBody struct {
+	Items []service.ExternalScanItem `json:"items"`
+}
+
+// handleExternalScan godoc
+//
+//	@Summary		Record the DNS answers seen from outside the network
+//	@Description	Editor+. Posted by `sshcm dns-external-scan`, run off the VPN: Bridge's own probe only sees the internal answer. Sets ext_target on the visible records holding each domain (an empty target = the name is not public); domains with no such record come back in unknown. One invalid target and nothing is written (400).
+//	@Tags			dns
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		externalScanBody	true	"Domains and their external targets"
+//	@Success		200		{object}	service.ExternalScanSummary
+//	@Failure		400		{object}	httpx.ErrorResponse
+//	@Failure		401		{object}	httpx.ErrorResponse
+//	@Failure		403		{object}	httpx.ErrorResponse
+//	@Router			/api/dns/external-scan [post]
+func (h *dnsHandlers) handleExternalScan(w http.ResponseWriter, r *http.Request) {
+	var req externalScanBody
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	sum, err := h.dns.RecordExternalScan(r.Context(), req.Items)
+	if errors.Is(err, service.ErrDNSProxyInput) {
+		jsonError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err != nil {
+		jsonServerError(w, r, "failed to record the external scan", err)
+		return
+	}
+	jsonOK(w, sum)
+}
+
 // registerRoutes wires this group's routes (self-registration, R2).
 func (h *dnsHandlers) registerRoutes(rr routeRegistrar) {
 	rr.auth("GET /api/dns", h.handleList)
@@ -362,4 +452,7 @@ func (h *dnsHandlers) registerRoutes(rr routeRegistrar) {
 	rr.role("admin", "DELETE /api/dns/{id}", h.handleDelete)
 	rr.role("editor", "POST /api/dns/cert-scan", h.handleCertScanAll)
 	rr.role("editor", "POST /api/dns/{id}/cert-scan", h.handleCertScan)
+	rr.auth("GET /api/dns/proxy-aliases", h.handleListProxyAliases)
+	rr.role("admin", "PUT /api/dns/proxy-aliases", h.handleSetProxyAliases)
+	rr.role("editor", "POST /api/dns/external-scan", h.handleExternalScan)
 }

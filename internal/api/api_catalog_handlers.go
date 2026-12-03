@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"strconv"
@@ -376,16 +377,16 @@ func (h *apiCatalogHandlers) handleImportURL(w http.ResponseWriter, r *http.Requ
 // (name can't be cleared), [] clears service_ids, project_ids, urls and
 // responsaveis.
 type updateCatalogRequest struct {
-	Name         *string                    `json:"name"`
-	Description  *string                    `json:"description"`
-	UseCases     *string                    `json:"use_cases"`
-	Origem       *string                    `json:"origem"`
-	Fornecedor   *string                    `json:"fornecedor"`
-	BaseURL      *string                    `json:"base_url"`
-	DocsURL      *string                    `json:"docs_url"`
-	URLs         *[]models.APICatalogURL    `json:"urls"`
-	ServiceIDs   *[]int64                   `json:"service_ids"`
-	ProjectIDs   *[]int64                   `json:"project_ids"`
+	Name        *string                 `json:"name"`
+	Description *string                 `json:"description"`
+	UseCases    *string                 `json:"use_cases"`
+	Origem      *string                 `json:"origem"`
+	Fornecedor  *string                 `json:"fornecedor"`
+	BaseURL     *string                 `json:"base_url"`
+	DocsURL     *string                 `json:"docs_url"`
+	URLs        *[]models.APICatalogURL `json:"urls"`
+	ServiceIDs  *[]int64                `json:"service_ids"`
+	ProjectIDs  *[]int64                `json:"project_ids"`
 	// ConsumerServiceIDs: the services that call the API.
 	ConsumerServiceIDs *[]int64                   `json:"consumer_service_ids"`
 	Responsaveis       *[]models.ResponsavelInput `json:"responsaveis"`
@@ -616,27 +617,34 @@ func readSpecUpload(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 // readUpload reads the multipart file in form field `field`, rejecting one
 // larger than max bytes with a 400.
 func readUpload(w http.ResponseWriter, r *http.Request, field string, max int64) ([]byte, bool) {
+	_, raw, ok := readUploadFile(w, r, field, max)
+	return raw, ok
+}
+
+// readUploadFile is readUpload plus the part's header: the file name and
+// content type the client declared.
+func readUploadFile(w http.ResponseWriter, r *http.Request, field string, max int64) (*multipart.FileHeader, []byte, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, max+1<<20)
 	if err := r.ParseMultipartForm(max + 1<<20); err != nil {
 		jsonBadRequest(w, r, field+" file too large or malformed form", err)
-		return nil, false
+		return nil, nil, false
 	}
-	file, _, err := r.FormFile(field)
+	file, hdr, err := r.FormFile(field)
 	if err != nil {
 		jsonBadRequest(w, r, "missing "+field+" file", err)
-		return nil, false
+		return nil, nil, false
 	}
 	defer file.Close()
 	raw, err := io.ReadAll(io.LimitReader(file, max+1))
 	if err != nil {
 		jsonServerError(w, r, "read "+field+" file", err)
-		return nil, false
+		return nil, nil, false
 	}
 	if int64(len(raw)) > max {
 		jsonError(w, http.StatusBadRequest, field+" file too large")
-		return nil, false
+		return nil, nil, false
 	}
-	return raw, true
+	return hdr, raw, true
 }
 
 // handleDelete godoc

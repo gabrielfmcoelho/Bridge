@@ -18,6 +18,7 @@ type DNSRecord struct {
 	DeletedAt *time.Time `json:"deleted_at,omitempty"`
 	DNSCert
 	DNSObservation
+	DNSExternal
 }
 
 // DNSObservation is the domain as last seen from outside (embedded, flat
@@ -33,6 +34,29 @@ type DNSObservation struct {
 	ObsHTTPSStatus int        `json:"obs_https_status"`
 	ObsStatus      string     `json:"obs_status"`
 	ObservedAt     *time.Time `json:"observed_at"`
+}
+
+// DNSExternal is the domain as resolved from outside the network, posted by
+// `sshcm dns-external-scan` (Bridge's own probe sees the internal answer).
+// ExtTarget has ObsTarget's format; ExtObservedAt nil = never scanned from
+// outside, set with an empty ExtTarget = the name is not public. Proxy is
+// read-only: the alias (dns_proxy_aliases) of an external target, else of an
+// internal one, else ProxyOther when the record has a target no alias claims,
+// "" when it resolved nowhere.
+type DNSExternal struct {
+	ExtTarget     string     `json:"ext_target"`
+	ExtObservedAt *time.Time `json:"ext_observed_at"`
+	Proxy         string     `json:"proxy"`
+}
+
+// ProxyOther is DNSExternal.Proxy for a target no alias claims.
+const ProxyOther = "outros"
+
+// DNSProxyAlias names the entry point behind one target: an address or a
+// CNAME target, lowercase. Several targets may share an alias.
+type DNSProxyAlias struct {
+	Target string `json:"target"`
+	Alias  string `json:"alias"`
 }
 
 // DNSCert is the domain's TLS certificate as last read by the cert scan
@@ -65,6 +89,7 @@ type DNSFilter struct {
 	HasHosts    string // "yes" | "no": has / has no linked host
 	HasServices string // "yes" | "no": has / has no linked service
 	Cert        string
+	Proxy       string // "" (any), an alias, ProxyOther, or "none" (no target)
 	SortBy      string
 	SortDir     string
 	Page        int

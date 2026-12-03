@@ -10,12 +10,14 @@ import Icon from "@/components/ui/Icon";
 import Lozenge from "@/components/ui/Lozenge";
 import FormError from "@/components/ui/FormError";
 import { ICON_PATHS } from "@/lib/icon-paths";
+import { proxyLabel } from "../../_components/ProxyBadge";
 import type { DNSRecord } from "@/lib/types";
 
 const STATUS_APPEARANCE = { online: "success", no_content: "moved", error: "removed", offline: "removed" } as const;
 
-/** The domain as last seen from outside: DNS answer and the HTTP status on
- *  80 and 443. The same scan fills CertificateCard. */
+/** The domain as Bridge's server last saw it (DNS answer, HTTP status on 80
+ *  and 443; the same scan fills CertificateCard), then the answer from outside
+ *  the network and the proxy both views point at. */
 export default function ObservationCard({ dns, canEdit }: { dns: DNSRecord; canEdit: boolean }) {
   const { t, formatDateTime } = useLocale();
   const queryClient = useQueryClient();
@@ -34,7 +36,7 @@ export default function ObservationCard({ dns, canEdit }: { dns: DNSRecord; canE
     <SectionCard
       as="h3"
       title={t("dns.observation")}
-      empty={dns.observed_at ? undefined : t("dns.obsUnscannedHint")}
+      empty={dns.observed_at || dns.ext_observed_at ? undefined : t("dns.obsUnscannedHint")}
       controls={canEdit ? (
         <IconButton onClick={() => rescan.mutate()} disabled={rescan.isPending} label={t("dns.obsRescan")}>
           <Icon path={ICON_PATHS.refresh} className={rescan.isPending ? "animate-spin" : ""} />
@@ -50,6 +52,13 @@ export default function ObservationCard({ dns, canEdit }: { dns: DNSRecord; canE
           <Field label="HTTP (80)" value={code(dns.obs_http_status)} mono />
           <Field label="HTTPS (443)" value={code(dns.obs_https_status)} mono />
           <Field label={t("dns.obsLastCheck")} value={dns.observed_at ? formatDateTime(dns.observed_at) : ""} />
+          <Field label={t("dns.proxy")} value={proxyLabel(dns, t)} />
+          <Field
+            label={t("dns.extTarget")}
+            value={dns.ext_target || (dns.ext_observed_at ? t("dns.extNotPublic") : t("dns.extNeverScanned"))}
+            mono={!!dns.ext_target}
+          />
+          <Field label={t("dns.extLastCheck")} value={dns.ext_observed_at ? formatDateTime(dns.ext_observed_at) : ""} />
         </div>
         <p className="text-xs text-[var(--text-muted)]">{t("dns.observationHint")}</p>
       </div>

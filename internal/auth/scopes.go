@@ -35,6 +35,7 @@ var domainRules = map[string]string{
 	"/api/databases":       "databases",
 	"/api/secrets":         "vault",
 	"/api/share-bundles":   "vault",
+	"/api/share-files":     "vault",
 	"/api/graph":           "inventory",
 	"/api/relations":       "inventory",
 	"/api/dashboard":       "inventory",
@@ -65,8 +66,13 @@ var domainRules = map[string]string{
 func sensitiveScope(method, pattern string) string {
 	read := method == "GET" || method == "HEAD"
 	switch {
-	case pattern == "/api/secrets/{id}/reveal", pattern == "/api/hosts/{slug}/password":
+	case pattern == "/api/secrets/{id}/reveal", pattern == "/api/hosts/{slug}/password",
+		// A workbook a share link received is content (personal data), not
+		// vault metadata.
+		pattern == "/api/share-bundles/{id}/submissions/{sid}/download":
 		return "vault:reveal"
+	case pattern == "/api/projects/{id}/share-bundles":
+		return "vault:read" // share links, not project data
 	case hasPrefix(pattern, "/api/ssh"):
 		if read {
 			return "ssh:read"
@@ -170,7 +176,7 @@ func Catalogue() []ScopeInfo {
 			ScopeInfo{Name: d + ":write", Kind: "route", Description: domainDescriptions[d] + " — create, change, delete", Routes: routes, MinRole: writeRole})
 	}
 	out = append(out,
-		ScopeInfo{Name: "vault:reveal", Kind: "route", Description: "Read secret values (vault reveal, host passwords). Each reveal is audited", Routes: []string{"=/api/secrets/{id}/reveal", "=/api/hosts/{slug}/password"}, MinRole: "viewer"},
+		ScopeInfo{Name: "vault:reveal", Kind: "route", Description: "Read secret values (vault reveal, host passwords) and download the files share links received. Each one is audited", Routes: []string{"=/api/secrets/{id}/reveal", "=/api/hosts/{slug}/password", "=/api/share-bundles/{id}/submissions/{sid}/download"}, MinRole: "viewer"},
 		ScopeInfo{Name: "ssh:read", Kind: "route", Description: "SSH config, keys and operation logs", Routes: []string{"/api/ssh"}, MinRole: "viewer"},
 		ScopeInfo{Name: "ssh:operate", Kind: "route", Description: "Run SSH operations on hosts (tests, key setup, docker, users)", Routes: []string{"/api/ssh"}, MinRole: "editor"},
 		ScopeInfo{Name: "admin:backup", Kind: "route", Description: "Download a full backup or restore one", Routes: []string{"/api/backup", "/api/restore"}, MinRole: "admin"},

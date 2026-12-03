@@ -64,6 +64,7 @@ export interface DnsBreakdowns {
   situacao: BreakdownRow[];
   cert: BreakdownRow[];
   issuer: BreakdownRow[];
+  proxy: BreakdownRow[];
   hosts: BreakdownRow[];
   entidade: BreakdownRow[];
   tags: BreakdownRow[];
@@ -94,6 +95,9 @@ export function dnsBreakdowns(records: DNSRecord[], certOf: CertOf, hostName: (i
       count: states.filter((s) => b.states.includes(s)).length, filter: b.filter,
     })),
     issuer: countBy(records.filter((d) => d.cert_checked_at), (d) => d.cert_issuer, "inventory.dash.none"),
+    // "outros" is the backend's name for a target no alias claims.
+    proxy: countBy(records, (d) => d.proxy, "dns.proxyNone", (v) => ({ proxy: v }))
+      .map((r) => (r.key === "outros" ? { ...r, label: "dns.proxyOther", labelKey: true } : r)),
     hosts: [...hostCounts]
       .sort((a, b) => b[1] - a[1] || a[0] - b[0])
       .map(([id, count]) => ({ key: String(id), label: hostName(id) ?? `#${id}`, count })),

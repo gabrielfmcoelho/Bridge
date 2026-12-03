@@ -16,6 +16,7 @@ import type {
   ServiceRequest,
   RequestEvent,
   Contact,
+  Issue,
 } from "@/lib/types";
 import type { Seed } from "./db";
 
@@ -945,6 +946,7 @@ export function seed(): Seed {
     requests: requests(offeringList),
     events: events(userList),
     ...shares(),
+    issues: issues(),
     proxmoxServers: [
       { id: 1, name: "Cluster SEAD 1", base_url: "https://pve1.sead.pi.gov.br:8006", token_id: "bridge@pve!sync", has_token: true, token: "mock", skip_verify: true, enabled: true, created_at: "2026-09-01T10:00:00Z", updated_at: "2026-09-01T10:00:00Z" },
       { id: 2, name: "Cluster SEAD 2", base_url: "https://pve2.sead.pi.gov.br:8006", token_id: "bridge@pve!sync", has_token: true, token: "mock", skip_verify: true, enabled: false, created_at: "2026-09-02T10:00:00Z", updated_at: "2026-09-02T10:00:00Z" },
@@ -953,13 +955,45 @@ export function seed(): Seed {
   };
 }
 
+// Project 1's board, as its backlog on a share link reads it (bundle 6): items
+// with a markdown specification, one with none, one done — and the two that
+// never leave Bridge, an archived one and one created from a monitoring alert.
+function issues(): Issue[] {
+  const mk = (id: number, status: string, position: number, title: string, description: string, o: Partial<Issue> = {}): Issue => ({
+    id, project_id: 1, service_id: null, entity_type: "project", entity_id: 1, title, description, status, priority: "medium",
+    assignee: "", source: "manual", source_ref: "", created_by: 1, position,
+    created_at: "2026-11-03T09:00:00Z", updated_at: "2026-11-27T14:00:00Z", ...o,
+  });
+  return [
+    mk(101, "in_progress", 0, "Login único com gov.br",
+      "## Objetivo\n\nPermitir que o servidor entre no portal com a conta **gov.br**, sem criar outra senha.\n\n## Critérios de aceite\n\n- Botão \"Entrar com gov.br\" na tela de login\n- O primeiro acesso vincula o CPF ao cadastro do servidor\n- Contas de nível bronze veem como subir de nível\n\n> Depende da homologação do cliente OAuth junto ao gov.br.",
+      { priority: "critical", expected_end_date: "2026-12-15", assignee_ids: [1, 8] }),
+    mk(102, "in_progress", 1, "Consulta de contracheque",
+      "Listar os contracheques dos últimos 12 meses e permitir baixar cada um em PDF.\n\n| Campo | Origem |\n|---|---|\n| Competência | folha |\n| Valor líquido | folha |\n",
+      { priority: "high", expected_end_date: "2026-12-20", assignee_ids: [7] }),
+    mk(103, "review", 0, "Tela de dados cadastrais", "Mostrar nome, matrícula, órgão e lotação. Somente leitura nesta etapa.", { assignee_ids: [1] }),
+    mk(104, "todo", 0, "Solicitação de férias",
+      "1. O servidor escolhe o período\n2. A chefia imediata aprova\n3. O RH confirma\n\nAs regras de saldo estão em `docs/ferias.md`.",
+      { priority: "high", expected_end_date: "2027-01-30" }),
+    mk(105, "todo", 1, "Aviso de manutenção programada", ""),
+    mk(106, "backlog", 0, "Aplicativo para celular", "Avaliar se o portal responsivo basta antes de abrir um aplicativo.", { priority: "low" }),
+    mk(107, "done", 0, "Protótipo navegável", "Protótipo validado com a SGA em outubro.", { end_date: "2026-10-28" }),
+    mk(108, "todo", 2, "Migrar o servidor de homologação", "Anotação interna: trocar a senha do banco antes.", { archived: true }),
+    mk(109, "todo", 3, "Disco cheio em srv-sga-web01", "Alerta do Sentinel: /var em 96%.", { source: "alert", priority: "critical" }),
+  ];
+}
+
 // Share bundles for /shares: a recoverable live link with a passphrase, a
-// legacy one (no stored token — reveal answers 409) and a revoked one.
-function shares(): Pick<Seed, "contacts" | "shareBundles" | "shareAccessLog"> {
+// legacy one (no stored token — reveal answers 409), a revoked one, one that
+// collects workbooks for project 1 (a template out, one file received), and
+// one carrying project 1's backlog.
+function shares(): Pick<Seed, "contacts" | "shareBundles" | "shareAccessLog" | "shareFiles" | "shareSubmissions"> {
   const contact = (id: number, name: string, entity: string): Contact => ({
     id, name, phone: "", role: "", entity, notes: "", is_external: true,
   });
-  const base = { description: "", max_views: null, view_count: 0, created_by: 1, created_by_name: "Ana Clara Exemplo", revoked_at: null, deleted_at: null, recipient_label: "" };
+  // submission_count / last_submission_at are derived from shareSubmissions on read.
+  const base = { description: "", max_views: null, view_count: 0, created_by: 1, created_by_name: "Ana Clara Exemplo", revoked_at: null, deleted_at: null, recipient_label: "",
+    accepts_uploads: false, upload_max_files: 0, upload_max_bytes: 0, submission_count: 0 };
   return {
     contacts: [contact(1, "João Exemplo", "PGE"), contact(2, "Lia Exemplo", "Vobys")],
     shareBundles: [
@@ -987,10 +1021,46 @@ function shares(): Pick<Seed, "contacts" | "shareBundles" | "shareAccessLog"> {
         items: [{ type: "wiki_collection", ref_id: 0, ref_key: "c-1", label: "Integrações" }],
         token: "mock-token-vobys", passphrase: "vobys",
       },
+      {
+        ...base, id: 4, title: "Portal do Servidor — planilhas", created_at: "2026-11-20T10:30:00Z", expires_at: "2027-06-30T00:00:00Z",
+        has_passphrase: true, recoverable: true, recipient_contact_id: 1, recipient_name: "João Exemplo", recipient_label: "PGE",
+        view_count: 2, last_access_at: "2026-11-28T15:31:00Z",
+        accepts_uploads: true, upload_max_files: 10, upload_max_bytes: 5 << 20, project_id: 1,
+        items: [{ type: "file", ref_id: 1, label: "modelo-servidores.xlsx" }],
+        token: "mock-token-planilhas", passphrase: "planilhas-2026",
+      },
+      // Someone else's link on the same project: read-only for the acting persona, apart from what it receives.
+      {
+        ...base, id: 5, title: "Portal do Servidor — planilhas", created_by: 8, created_by_name: "Heitor Exemplo Castro",
+        created_at: "2026-11-25T09:00:00Z", expires_at: "2027-06-30T00:00:00Z", has_passphrase: true, recoverable: true, recipient_label: "SEFAZ",
+        accepts_uploads: true, upload_max_files: 10, upload_max_bytes: 5 << 20, project_id: 1,
+        items: [{ type: "file", ref_id: 1, label: "modelo-servidores.xlsx" }],
+        token: "mock-token-sefaz", passphrase: "sefaz-2026",
+      },
+      // Project 1's backlog, every column, with assignee names. No passphrase: /share/mock-token-backlog opens at once.
+      {
+        ...base, id: 6, title: "Backlog: Portal do Servidor Estadual", created_at: "2026-11-26T09:00:00Z", expires_at: "2027-06-30T00:00:00Z",
+        has_passphrase: false, recoverable: true, recipient_contact_id: 2, recipient_name: "Lia Exemplo", recipient_label: "Vobys",
+        items: [{ type: "issues", ref_id: 1, label: "Portal do Servidor Estadual", selector: '{"statuses":["backlog","todo","in_progress","review","done"],"assignees":true}' }],
+        token: "mock-token-backlog",
+      },
     ],
     shareAccessLog: [
       { bundle_id: 1, accessed_at: "2026-09-28T14:12:00Z", remote_ip: "200.137.1.10", user_agent: "Mozilla/5.0", used_passphrase: true, action: "redeem" },
       { bundle_id: 2, accessed_at: "2026-09-30T08:00:00Z", remote_ip: "10.0.0.5", user_agent: "curl/8.5", used_passphrase: false, action: "redeem" },
+      { bundle_id: 4, accessed_at: "2026-11-28T15:29:00Z", remote_ip: "200.137.1.10", user_agent: "Mozilla/5.0", used_passphrase: false, action: "denied", detail: "passphrase" },
+      { bundle_id: 4, accessed_at: "2026-11-28T15:31:00Z", remote_ip: "200.137.1.10", user_agent: "Mozilla/5.0", used_passphrase: true, action: "redeem" },
+      { bundle_id: 4, accessed_at: "2026-11-28T15:32:00Z", remote_ip: "200.137.1.10", user_agent: "Mozilla/5.0", used_passphrase: true, action: "file_download", detail: "modelo-servidores.xlsx" },
+      { bundle_id: 4, accessed_at: "2026-11-28T15:40:00Z", remote_ip: "200.137.1.10", user_agent: "Mozilla/5.0", used_passphrase: true, action: "upload", detail: "servidores-pge-2026-11.xlsx" },
+    ],
+    shareFiles: [
+      { id: 1, project_id: 1, filename: "modelo-servidores.xlsx", size_bytes: 48_213, sha256: "3f1c9a7be2d04c56a8f0b1d2e3c4a5967788990a1b2c3d4e5f60718293a4b5c6",
+        content_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", created_by_name: "Ana Clara Exemplo", created_at: "2026-11-20T10:00:00Z" },
+    ],
+    shareSubmissions: [
+      { bundle_id: 4, id: 1, filename: "servidores-pge-2026-11.xlsx", size_bytes: 91_402, sha256: "9b2e4d6f8a0c1e3f5a7b9d0c2e4f6a8b0d1f3a5c7e9b0d2f4a6c8e0b1d3f5a7c",
+        note: "Dados de novembro", received_at: "2026-11-28T15:40:00Z", remote_ip: "200.137.1.10", status: "received", status_note: "",
+        purge_after: "2027-01-27T15:40:00Z", purged: false },
     ],
   };
 }

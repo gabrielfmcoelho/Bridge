@@ -6,7 +6,7 @@ import DrawerSection from "@/components/ui/DrawerSection";
 import Select from "@/components/ui/Select";
 import PillButton from "@/components/ui/PillButton";
 import InventoryFilterDrawer from "@/components/inventory/InventoryFilterDrawer";
-import { enumsAPI, contactsAPI, tagsAPI } from "@/lib/api";
+import { enumsAPI, contactsAPI, tagsAPI, dnsAPI } from "@/lib/api";
 import { contactsToOptions } from "@/lib/utils";
 import { useLocale } from "@/contexts/LocaleContext";
 
@@ -18,9 +18,11 @@ export type DNSFilters = {
   has_hosts: string;
   has_services: string;
   cert: string;
+  /** "" any, an alias, "outros" (a target no alias claims) or "none" (no target). */
+  proxy: string;
 };
 
-export const emptyFilters: DNSFilters = { situacao: "", tag: "", responsavel: "", has_https: "", has_hosts: "", has_services: "", cert: "" };
+export const emptyFilters: DNSFilters = { situacao: "", tag: "", responsavel: "", has_https: "", has_hosts: "", has_services: "", cert: "", proxy: "" };
 
 interface SortConfig { field: string; direction: "asc" | "desc" }
 
@@ -46,6 +48,8 @@ export default function DnsFilterDrawer({
   const contacts = Array.isArray(rawContacts) ? rawContacts : [];
   const { data: allTags = [] } = useQuery({ queryKey: ["tags", "dns"], queryFn: () => tagsAPI.list("dns") });
   const tags = Array.isArray(allTags) ? allTags : [];
+  const { data: aliases = [] } = useQuery({ queryKey: ["dns-proxy-aliases"], queryFn: dnsAPI.proxyAliases });
+  const proxies = [...new Set(aliases.map((a) => a.alias))];
 
   const set = (key: keyof DNSFilters, value: string) => onFiltersChange({ ...filters, [key]: value });
   const toggle = (key: string) => setOpenSection((prev) => (prev === key ? null : key));
@@ -66,6 +70,7 @@ export default function DnsFilterDrawer({
         { field: "situacao", label: t("host.situacao") },
         { field: "responsavel", label: t("dns.responsavel") },
         { field: "cert_expires_at", label: t("dns.certExpires") },
+        { field: "proxy", label: t("dns.proxy") },
       ]}
       defaultSortField="domain"
     >
@@ -115,6 +120,19 @@ export default function DnsFilterDrawer({
             { value: "unscanned", label: t("dns.certUnscanned") },
           ].map((o) => (
             <PillButton key={o.value} active={filters.cert === o.value} onClick={() => set("cert", filters.cert === o.value ? "" : o.value)}>{o.label}</PillButton>
+          ))}
+        </div>
+      </DrawerSection>
+
+      <DrawerSection title={t("dns.proxy")} open={openSection === "proxy"} onToggle={() => toggle("proxy")} active={!!filters.proxy}>
+        <div className="flex flex-wrap gap-1.5">
+          <PillButton active={!filters.proxy} onClick={() => set("proxy", "")}>{t("common.all")}</PillButton>
+          {[
+            ...proxies.map((alias) => ({ value: alias, label: alias })),
+            { value: "outros", label: t("dns.proxyOther") },
+            { value: "none", label: t("dns.proxyNone") },
+          ].map((o) => (
+            <PillButton key={o.value} active={filters.proxy === o.value} onClick={() => set("proxy", filters.proxy === o.value ? "" : o.value)}>{o.label}</PillButton>
           ))}
         </div>
       </DrawerSection>

@@ -22,7 +22,7 @@ const (
 	SecretTypeCred     SecretType = "cred"      // {username, password} against a host
 	SecretTypeSSHKey   SecretType = "sshkey"    // {username, private_key_pem, public_key, passphrase?}
 	SecretTypePassword SecretType = "password"  // {value} — standalone password
-	SecretTypeAppLogin SecretType = "app_login" // {app_name, url?, username, password, notes?}
+	SecretTypeAppLogin SecretType = "app_login" // {app_name, url?, username, password and/or login_link, notes?}
 	SecretTypeEnvVar   SecretType = "env_var"   // {value, description?} — one var per row (D5)
 	SecretTypeAPIKey   SecretType = "api_key"   // {value, header?} — an access key for a catalogued API
 )
@@ -150,14 +150,16 @@ func ValidateEnvVarGroupLabel(s string) error {
 }
 
 // ValidateAppLoginPayload (Task 2.4) decodes the spec §4.2 app_login JSON
-// shape `{app_name,url?,username,password,notes?}` and checks that the
-// three required fields are non-empty. Called by the create/update handlers
-// before encryption; the encrypted blob itself is opaque to the repo.
+// shape `{app_name,url?,username,password?,login_link?,notes?}` and checks that
+// app_name, username and a way in (password, or a first-access login_link such
+// as an invitation/magic link) are non-empty. Called by the create/update
+// handlers before encryption; the encrypted blob itself is opaque to the repo.
 func ValidateAppLoginPayload(plaintext string) error {
 	var p struct {
-		AppName  string `json:"app_name"`
-		Username string `json:"username"`
-		Password string `json:"password"`
+		AppName   string `json:"app_name"`
+		Username  string `json:"username"`
+		Password  string `json:"password"`
+		LoginLink string `json:"login_link"`
 		// url + notes are optional — declared here so unknown-field strictness
 		// (if ever enabled) wouldn't reject them; values themselves are not
 		// validated beyond their absence in the required-set check.
@@ -173,8 +175,8 @@ func ValidateAppLoginPayload(plaintext string) error {
 	if p.Username == "" {
 		return fmt.Errorf("app_login payload: username required")
 	}
-	if p.Password == "" {
-		return fmt.Errorf("app_login payload: password required")
+	if p.Password == "" && p.LoginLink == "" {
+		return fmt.Errorf("app_login payload: password or login_link required")
 	}
 	return nil
 }

@@ -27,6 +27,7 @@ import PageHeader from "@/components/ui/PageHeader";
 import InventoryContent from "@/components/inventory/InventoryContent";
 import DnsCard from "./_components/DnsCard";
 import DnsTableView from "./_components/DnsTableView";
+import ProxyAliasesDrawer from "./_components/ProxyAliasesDrawer";
 import GroupByMenu from "@/components/inventory/GroupByMenu";
 import { useRelationGroups } from "@/hooks/useRelationGroups";
 import DnsDashboard from "./_components/DnsDashboard";
@@ -50,6 +51,7 @@ export default function DNSPage() {
   const [formSubHeader, setFormSubHeader] = useState<React.ReactNode>(null);
   const [formFooter, setFormFooter] = useState<React.ReactNode>(null);
   const [showFilters, setShowFilters] = useState(false);
+  const [showProxies, setShowProxies] = useState(false);
   const [tablePage, setTablePage] = useState(1);
   const [pageTab, selectTab] = usePageTab();
   const [visibleCount, setVisibleCount] = useState(24);
@@ -79,6 +81,7 @@ export default function DNSPage() {
       if (filters.has_hosts) params.has_hosts = filters.has_hosts;
       if (filters.has_services) params.has_services = filters.has_services;
       if (filters.cert) params.cert = filters.cert;
+      if (filters.proxy) params.proxy = filters.proxy;
       params.sort_by = sort.field;
       params.sort_dir = sort.direction;
       params.page = String(tablePage);
@@ -105,12 +108,14 @@ export default function DNSPage() {
     if (filters.has_hosts) result = result.filter(d => !!d.host_ids?.length === (filters.has_hosts === "yes"));
     if (filters.has_services) result = result.filter(d => !!d.services_count === (filters.has_services === "yes"));
     if (filters.cert) result = result.filter(d => matchesCertFilter(d, filters.cert));
+    if (filters.proxy) result = result.filter(d => (d.proxy || "none") === filters.proxy);
 
     result.sort((a, b) => {
       let cmp = 0;
       switch (sort.field) {
         case "situacao": cmp = a.situacao.localeCompare(b.situacao); break;
         case "responsavel": cmp = (a.main_responsavel_name || "").localeCompare(b.main_responsavel_name || ""); break;
+        case "proxy": cmp = (a.proxy || "").localeCompare(b.proxy || ""); break;
         case "cert_expires_at": return compareCertExpiry(a, b, sort.direction); // nulls last both ways
         default: cmp = a.domain.localeCompare(b.domain);
       }
@@ -156,6 +161,9 @@ export default function DNSPage() {
       { key: "has_https", header: "has_https", transform: (d) => d.has_https ? "yes" : "no" },
       { key: "cert_expires_at", header: "cert_expires_at" },
       { key: "situacao", header: "situacao" },
+      { key: "proxy", header: "proxy" },
+      { key: "ext_target", header: "ext_target" },
+      { key: "obs_target", header: "obs_target" },
       { key: "responsavel", header: "responsavel" },
       { key: "observacoes", header: "observacoes" },
       { key: "tags", header: "tags", transform: (d) => ((d as unknown as DNSRecord).tags || []).join("; ") },
@@ -170,6 +178,7 @@ export default function DNSPage() {
     ] : []),
     ...(isAdmin ? [
       { label: t("dns.syncCoolify"), icon: ICON_PATHS.refresh, color: "var(--info)", onClick: () => syncMutation.mutate(), disabled: syncMutation.isPending, group: "sync" },
+      { label: t("dns.proxyAliases"), icon: ICON_PATHS.gear, color: "var(--accent)", onClick: () => setShowProxies(true), disabled: false, group: "config" },
     ] : []),
   ];
 
@@ -212,10 +221,10 @@ export default function DNSPage() {
                 )}
                 {bulkActions.length > 0 && (
                   <DropdownMenu trigger={<ToolbarActionButton icon={ICON_PATHS.bolt} label={t("host.bulkActions")} hideLabel="md" />}>
-                    {(["ops", "sync"] as const).map((g) => {
+                    {(["ops", "sync", "config"] as const).map((g) => {
                       const items = bulkActions.filter((a) => a.group === g);
                       return items.length > 0 && (
-                        <DropdownMenuGroup key={g} title={t(g === "ops" ? "host.bulkGroupOps" : "host.bulkGroupSync")}>
+                        <DropdownMenuGroup key={g} title={g === "ops" ? t("host.bulkGroupOps") : g === "sync" ? t("host.bulkGroupSync") : t("dns.proxy")}>
                           {items.map((a) => (
                             <DropdownMenuItem key={a.label} onClick={a.onClick} disabled={a.disabled} className="whitespace-nowrap"
                               elemBefore={<Icon path={a.icon} className="w-4 h-4" style={{ color: a.color }} />}>
@@ -289,6 +298,8 @@ export default function DNSPage() {
         search={search}
         onSearchChange={setSearch}
       />
+
+      <ProxyAliasesDrawer open={showProxies} onClose={() => setShowProxies(false)} />
 
       <InventoryFAB
         canEdit={canEdit}

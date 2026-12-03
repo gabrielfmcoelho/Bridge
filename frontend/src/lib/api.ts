@@ -628,11 +628,35 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 120000;
 /** Error thrown by every `request()`-backed call, carrying the HTTP status. */
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** The body's stable "code", when the route sends one (share uploads' refusals). */
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
+}
+
+/** Throws the ApiError of a failed response (body `{error, code?}`). */
+async function throwIfNotOk(res: Response) {
+  if (res.ok) return;
+  const body = await res.json().catch(() => ({}));
+  // Carry the HTTP status on the Error so callers can tell "gone / not
+  // yours" (404) from "broken" (5xx) without string-matching the message.
+  throw new ApiError(body.error || `Request failed: ${res.status}`, res.status, body.code);
+}
+
+/** Fetches a file the API serves as an attachment and saves it as `name`. */
+export async function downloadFile(path: string, name: string, headers?: HeadersInit) {
+  const res = await fetch(`${API_BASE}${path}`, { credentials: "include", headers });
+  await throwIfNotOk(res);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 // Pages that work without a session; a 401 there is expected, not an expiry.
@@ -695,14 +719,10 @@ async function request<T>(
         ...options.headers,
       },
     });
-    if (!res.ok) {
-      if (res.status === 401) void onUnauthorized();
-      const body = await res.json().catch(() => ({}));
-      // Carry the HTTP status on the Error so callers can tell "gone / not
-      // yours" (404) from "broken" (5xx) without string-matching the message.
-      throw new ApiError(body.error || `Request failed: ${res.status}`, res.status);
-    }
-    return res.json();
+    if (res.status === 401) void onUnauthorized();
+    await throwIfNotOk(res);
+    // 204 (deletes) has no body to parse.
+    return res.status === 204 ? (undefined as T) : res.json();
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
       // Caller cancellation re-throws as a fresh AbortError so the
@@ -837,6 +857,9 @@ export const dnsAPI = {
   // Probes every visible https record synchronously — can outlive the 120s default.
   scanCerts: () => request<{ scanned: number; ok: number; failed: number; observed: number; online: number }>("/api/dns/cert-scan", { method: "POST" }, 10 * 60_000),
   scanCert: (id: number) => api.post<import("./types").DNSRecord>(`/api/dns/${id}/cert-scan`),
+  proxyAliases: () => api.get<{ aliases: import("./types").DNSProxyAlias[] }>("/api/dns/proxy-aliases").then((r) => r.aliases),
+  setProxyAliases: (aliases: import("./types").DNSProxyAlias[]) =>
+    api.put<{ aliases: import("./types").DNSProxyAlias[] }>("/api/dns/proxy-aliases", { aliases }).then((r) => r.aliases),
 };
 
 // Bulk Import
@@ -1216,7 +1239,7 @@ export const vulnAPI = {
     const form = new FormData();
     form.append("file", file);
     const qs = new URLSearchParams({ dry_run: String(opts.dryRun), complete: String(opts.complete) });
-    return postSpecForm<import("./types").VulnImportResult>(`/api/vulnerabilities/import/etipi?${qs}`, form);
+    return postForm<import("./types").VulnImportResult>(`/api/vulnerabilities/import/etipi?${qs}`, form);
   },
   // CVE catalog: cve() is null when never analysed. analyzeCve fetches NVD
   // and runs two LLM calls (pt + en), so it gets more than the default timeout.
@@ -1422,13 +1445,10 @@ type ApiImportMeta = {
   urls?: import("./types").ApiCatalogURL[];
 } & import("./types").AssetGrantsInput;
 
-// Multipart POST for spec uploads (JSON helpers can't carry a file).
-async function postSpecForm<T>(path: string, form: FormData): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, { method: "POST", credentials: "include", body: form });
-  if (!res.ok) {
-    const b = await res.json().catch(() => ({}));
-    throw new Error(b.error || `Request failed: ${res.status}`);
-  }
+// Multipart POST for file uploads (JSON helpers can't carry a file).
+async function postForm<T>(path: string, form: FormData, headers?: HeadersInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, { method: "POST", credentials: "include", body: form, headers });
+  await throwIfNotOk(res);
   return res.json();
 }
 
@@ -1463,13 +1483,13 @@ export const apiCatalogAPI = {
     if (meta.creator_entidade_id != null) form.append("creator_entidade_id", String(meta.creator_entidade_id));
     if (meta.responsible_entidade_ids?.length) form.append("responsible_entidade_ids", meta.responsible_entidade_ids.join(","));
     if (meta.is_global != null) form.append("is_global", String(meta.is_global));
-    return postSpecForm<import("./types").ApiCatalog>("/api/api-catalog/import/upload", form);
+    return postForm<import("./types").ApiCatalog>("/api/api-catalog/import/upload", form);
   },
   /** Replaces the stored spec in place (same id, links and grants). */
   replaceSpec: (id: number, file: File) => {
     const form = new FormData();
     form.append("spec", file);
-    return postSpecForm<import("./types").ApiCatalog>(`/api/api-catalog/${id}/spec`, form);
+    return postForm<import("./types").ApiCatalog>(`/api/api-catalog/${id}/spec`, form);
   },
   update: (id: number, body: {
     name: string;
@@ -1595,12 +1615,14 @@ export const shareBundlesAPI = {
     passphrase?: string;
     recipient_contact_id?: number | null;
     recipient_label?: string;
-    items: {
-      type: "secret" | "api_doc" | "wiki_doc" | "wiki_collection";
-      ref_id?: number; // wiki items omit this (server defaults to 0)
-      ref_key?: string; // string UUID for wiki items
-      selector?: { mode: string; op_keys?: string[]; tags?: string[] };
-    }[];
+    /** The guest may send .xlsx workbooks back (editor; needs file storage, else 503). */
+    accepts_uploads?: boolean;
+    upload_max_files?: number;
+    upload_max_bytes?: number;
+    /** Ties the link to a project on whose responsible side the caller is (404 otherwise). */
+    project_id?: number;
+    /** May be empty when accepts_uploads is true. */
+    items: import("./types").ShareItemInput[];
   }) =>
     api.post<{
       id: number;
@@ -1611,8 +1633,24 @@ export const shareBundlesAPI = {
       expires_at: string | null;
       has_passphrase: boolean;
       items: import("./types").ShareBundleItemView[];
+      /** "" unless Bridge generated it (accepts_uploads and none sent): shown once. */
+      passphrase: string;
     }>("/api/share-bundles", body),
   list: () => api.getList<import("./types").ShareBundleView>("/api/share-bundles"),
+  /** Every link tied to a project, whoever created it. 404: the caller is not on its responsible side. */
+  listForProject: (projectId: number) =>
+    api.getList<import("./types").ShareBundleView>(`/api/projects/${projectId}/share-bundles`),
+  // What a link received: its owner, admins and the responsible side of its project.
+  submissions: (id: number) =>
+    api.getList<import("./types").ShareSubmission>(`/api/share-bundles/${id}/submissions`),
+  /** 410: the content was purged. */
+  downloadSubmission: (id: number, s: { id: number; filename: string }) =>
+    downloadFile(`/api/share-bundles/${id}/submissions/${s.id}/download`, s.filename),
+  // processed = imported (note: the batch); rejected = returned (note: why).
+  setSubmissionStatus: (id: number, sid: number, body: { status: import("./types").SubmissionStatus; note: string }) =>
+    api.patch<import("./types").ShareSubmission>(`/api/share-bundles/${id}/submissions/${sid}`, body),
+  /** Owner or admin: deletes the content now; the row and fingerprint stay. */
+  purgeSubmission: (id: number, sid: number) => api.delete<void>(`/api/share-bundles/${id}/submissions/${sid}`),
   // Server mails link + passphrase, one message per address; omit emails to
   // use the recipient contact's. Per-address outcome — a failure isn't thrown.
   send: (id: number, emails?: string[]) =>
@@ -1640,16 +1678,16 @@ export const shareBundlesAPI = {
     body: { title?: string; description?: string; recipient_contact_id?: number; recipient_label?: string; passphrase?: string },
   ) => api.put<import("./types").ShareBundleView>(`/api/share-bundles/${id}/details`, body),
   // Replace a live bundle's items IN PLACE, keeping the same token/URL — used to
-  // add/remove secrets, API docs, or wiki content on an already-shared link.
-  updateItems: (
-    id: number,
-    items: {
-      type: "secret" | "api_doc" | "wiki_doc" | "wiki_collection";
-      ref_id?: number;
-      ref_key?: string;
-      selector?: { mode: string; op_keys?: string[]; tags?: string[] };
-    }[],
-  ) => api.put<import("./types").ShareBundleView>(`/api/share-bundles/${id}/items`, { items }),
+  // add/remove secrets, API docs, wiki content or a backlog on an already-shared
+  // link. The whole set goes: resend what stays through itemInput (lib/shareBundles).
+  updateItems: (id: number, items: import("./types").ShareItemInput[]) =>
+    api.put<import("./types").ShareBundleView>(`/api/share-bundles/${id}/items`, { items }),
+  // What a link carrying this project's backlog with this filter shows a guest
+  // right now. Anyone who sees the project (404 otherwise); 400: unknown status.
+  previewBacklog: (projectId: number, filter: { statuses: string[]; assignees: boolean }) =>
+    api.get<import("./types").BundleBacklog>(
+      `/api/projects/${projectId}/share-backlog?${new URLSearchParams({ statuses: filter.statuses.join(","), assignees: String(filter.assignees) })}`,
+    ),
   // Rebuild a link under a token you already hold (revives a URL whose row was
   // hard-deleted). 409 if a live bundle still owns the token (renew it instead).
   reissue: (body: {
@@ -1669,7 +1707,8 @@ export const shareBundlesAPI = {
     }[];
   }) => api.post<import("./types").ShareBundleView>("/api/share-bundles/reissue", body),
   revoke: (id: number) => api.delete(`/api/share-bundles/${id}`),
-  // Access log (guest redemptions + admin reveals) for a bundle the caller owns.
+  // Access log (guest redemptions, refused attempts, file events, reveals, sends)
+  // of a bundle the caller owns or whose project's responsible side they are on.
   accessLog: (id: number) =>
     api.getList<import("./types").ShareBundleAccessEntry>(`/api/share-bundles/${id}/access-log`),
   // Admin: read the link and passphrase back (logged). 409 = created before
@@ -1678,6 +1717,42 @@ export const shareBundlesAPI = {
     api.post<import("./types").ShareBundleReveal>(`/api/share-bundles/${id}/reveal`, {}),
   // Admin: revoke every live bundle.
   revokeAll: () => api.post<{ revoked: number }>("/api/share-bundles/revoke-all", {}),
+};
+
+// Files kept to hand out on share links: a project's template set. Editor on
+// the project's responsible side (404 otherwise); 503 without file storage.
+export const shareFilesAPI = {
+  list: (projectId: number) => api.getList<import("./types").ShareFile>(`/api/share-files?project_id=${projectId}`),
+  upload: (file: File, projectId: number) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("project_id", String(projectId));
+    return postForm<import("./types").ShareFile>("/api/share-files", form);
+  },
+  download: (f: { id: number; filename: string }) => downloadFile(`/api/share-files/${f.id}/download`, f.filename),
+  delete: (id: number) => api.delete<void>(`/api/share-files/${id}`),
+};
+
+/** A share link's passphrase as the guest routes take it: a header, never the URL. */
+export const sharePassHeader = (passphrase?: string): Record<string, string> =>
+  passphrase ? { "X-Share-Passphrase": encodeURIComponent(passphrase) } : {};
+
+// The guest side of a share link's files (public: the token is the credential).
+export const shareGuestAPI = {
+  downloadFile: (token: string, passphrase: string, f: import("./types").BundleFileItem) =>
+    downloadFile(`/api/share-bundle/${encodeURIComponent(token)}/files/${f.id}`, f.name, sharePassHeader(passphrase)),
+  /** Refusals carry a code: not_xlsx, has_macros, has_external_links, too_large, limit_reached. */
+  upload: (token: string, passphrase: string, file: File, note: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (note) form.append("note", note);
+    return postForm<import("./types").SubmissionReceipt>(
+      `/api/share-bundle/${encodeURIComponent(token)}/submissions`, form, sharePassHeader(passphrase));
+  },
+  submissions: (token: string, passphrase: string) =>
+    request<ListEnvelope<import("./types").SubmissionReceipt>>(
+      `/api/share-bundle/${encodeURIComponent(token)}/submissions`, { headers: sharePassHeader(passphrase) },
+    ).then((r) => r.data),
 };
 
 // Appearance settings

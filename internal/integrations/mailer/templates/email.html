@@ -67,6 +67,13 @@
 </td></tr>
 </table>
 {{end}}
+{{if .PassphraseApart}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;">
+<tr><td style="border:1px dashed #94a3b8;border-radius:8px;padding:14px 18px;font-size:14px;color:#334155;">
+  A p&aacute;gina pede uma <strong>senha de acesso</strong>. Ela n&atilde;o vem neste e-mail: {{.Sender}} vai inform&aacute;-la por outro canal.
+</td></tr>
+</table>
+{{end}}
 
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;font-size:14px;">
 <tr>
@@ -84,6 +91,28 @@
   <strong>N&atilde;o encaminhe este e-mail.</strong> Quem tiver o link{{if .Passphrase}} e a senha{{end}} acessa o conte&uacute;do. Se voc&ecirc; n&atilde;o esperava esta mensagem, avise quem a enviou.
 </td></tr>
 </table>
+{{end}}
+
+{{define "submission-content"}}
+<p style="margin:0 0 16px;font-size:15px;color:#0f172a;">Ol&aacute;{{if .Name}}, <strong>{{.Name}}</strong>{{end}},</p>
+<p style="margin:0 0 20px;">Chegou um arquivo pelo link de compartilhamento abaixo.</p>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
+<tr><td style="border-left:4px solid #06b6d4;background-color:#f4f6fa;border-radius:0 8px 8px 0;padding:14px 18px;">
+  <div style="font-size:11px;font-weight:700;letter-spacing:0.8px;text-transform:uppercase;color:#5a6b82;">Compartilhamento</div>
+  <div style="font-size:17px;font-weight:700;color:#0f172a;margin-top:2px;">{{.Title}}</div>
+  {{if .Recipient}}<div style="font-size:14px;color:#334155;margin-top:6px;">Destinat&aacute;rio do link: {{.Recipient}}</div>{{end}}
+  <div style="font-family:'JetBrains Mono',Consolas,Menlo,monospace;font-size:13px;color:#0f172a;margin-top:6px;word-break:break-all;">{{.Filename}}</div>
+</td></tr>
+</table>
+
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
+<tr><td align="center" bgcolor="#0e7490" style="border-radius:8px;">
+  <a href="{{.URL}}" target="_blank" style="display:inline-block;padding:13px 28px;font-family:Segoe UI,Helvetica,Arial,sans-serif;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:8px;">Ver arquivos recebidos &rarr;</a>
+</td></tr>
+</table>
+
+<p style="margin:0;font-size:13px;color:#5a6b82;">Outros arquivos enviados nos pr&oacute;ximos minutos pelo mesmo link n&atilde;o geram novo aviso.</p>
 {{end}}
 
 {{define "test-content"}}
