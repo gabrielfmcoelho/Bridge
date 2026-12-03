@@ -590,6 +590,39 @@ func TestRecordWebDNSRoutesKeepUnreadable(t *testing.T) {
 	}
 }
 
+// Traefik on a Swarm host (Easypanel) routes a name to a service by its Swarm
+// name; the application runs as the task "stack_service.1.<id>". The name's
+// record links to that application, and the route goes from Traefik to it.
+func TestRecordWebDNSTraefikSwarm(t *testing.T) {
+	d, p, _, rec := remoteSetup(t)
+	ctx := context.Background()
+	ctrs := []sshtest.ContainerInfo{
+		{ID: "aaaaaaaaaaaa", Name: "easypanel-traefik.1.q2trk7", Image: "traefik:3.6.7", Status: "Up 1 hour"},
+		{ID: "bbbbbbbbbbbb", Name: "outros_agespisa.1.g726iy", Image: "wordpress:php8.3-apache", Status: "Up 1 hour"},
+		{ID: "cccccccccccc", Name: "outros_agespisa-db.1.45w1hx", Image: "mariadb:11", Status: "Up 1 hour"},
+	}
+	on := reconcileHost(t, d, p, store.DiscoveredInventory{Containers: ctrs, ContainersKnown: true})
+	traefik, app := on["easypanel-traefik.1.q2trk7"], on["outros_agespisa.1.g726iy"]
+	if traefik == 0 || app == 0 {
+		t.Fatalf("services traefik=%d app=%d", traefik, app)
+	}
+	target := "http://outros_agespisa:80"
+	info := sshtest.VMInfo{ParsedContainers: ctrs, WebServers: []sshtest.WebServer{{Kind: "traefik", Container: "easypanel-traefik.1.q2trk7",
+		Sites: []sshtest.WebSite{{Names: []string{"siace.example"}, TLS: true, Proxy: []string{target},
+			Locations: []sshtest.WebLocation{{Path: "", Proxy: []string{target}}}}}}}}
+	sum, err := service.RecordWebDNS(ctx, d.SQL, p, info, nil)
+	if err != nil || sum.Routes != 1 || sum.RoutesUnresolved != 0 {
+		t.Fatalf("sum=%+v err=%v, want 1 resolved route", sum, err)
+	}
+	out, _ := store.NewWebRouteRepo(d.SQL).Outbound(ctx, p.ID)
+	if len(out) != 1 || out[0].ProxyServiceID != traefik || out[0].TargetServiceID != app || out[0].DNSID != rec {
+		t.Fatalf("routes = %+v, want Traefik to the WordPress task (not its -db sibling)", out)
+	}
+	if _, svcs := remoteLinks(t, d, rec); !reflect.DeepEqual(svcs, []int64{traefik, app}) && !reflect.DeepEqual(svcs, []int64{app, traefik}) {
+		t.Fatalf("service links = %v, want Traefik (%d) and the application (%d)", svcs, traefik, app)
+	}
+}
+
 // An APISIX route whose upstream rewrites the Host targets the application's
 // name: it resolves through that name's DNS record to the app, not to the
 // shared reverse proxy owning port 80 on the VM. A backend scan keeps it so.

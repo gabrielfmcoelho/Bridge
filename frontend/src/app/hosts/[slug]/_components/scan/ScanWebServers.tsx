@@ -10,7 +10,7 @@ import { TrafficDetails, TrafficHeadline } from "./ScanTraffic";
 import { CodeChips, CodeDetails } from "./ScanCode";
 import { Detail, Row, Rows, SubBlock, type T } from "./shared";
 
-const KIND_LABEL: Record<WebServer["kind"], string> = { nginx: "nginx", apache: "Apache", "php-fpm": "PHP-FPM", kong: "Kong", apisix: "APISIX" };
+const KIND_LABEL: Record<WebServer["kind"], string> = { nginx: "nginx", apache: "Apache", "php-fpm": "PHP-FPM", kong: "Kong", apisix: "APISIX", traefik: "Traefik" };
 
 /**
  * nginx / Apache / PHP-FPM found by the scan — on the host or in a container —

@@ -132,7 +132,7 @@ func RecordWebDNS(ctx context.Context, db *sql.DB, host *models.Host, info sshte
 			return host.ID, ports[port], err
 		case net.ParseIP(addr) == nil && !strings.Contains(addr, "."):
 			for _, c := range containers {
-				if c == addr || composeService(c) == addr {
+				if containerIs(c, addr) {
 					return host.ID, byContainer[c], nil
 				}
 			}
@@ -668,12 +668,19 @@ func pointsTo(site sshtest.WebSite, from string, hostAddrs map[string]bool, port
 			continue
 		}
 		for _, c := range containers {
-			if c == h || composeService(c) == h {
+			if containerIs(c, h) {
 				add(c)
 			}
 		}
 	}
 	return out
+}
+
+// containerIs reports whether a proxy target written as a bare name means
+// this container: its own name, its compose service, or — for a Swarm task
+// ("stack_service.1.<id>") — the service it belongs to.
+func containerIs(container, name string) bool {
+	return container == name || composeService(container) == name || strings.HasPrefix(container, name+".")
 }
 
 var composeName = regexp.MustCompile(`^.+[-_](.+)[-_]\d+$`)

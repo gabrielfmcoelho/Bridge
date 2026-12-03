@@ -438,7 +438,7 @@ export type APISIXNode = {
 };
 
 export type WebServer = {
-  kind: "nginx" | "apache" | "php-fpm" | "kong" | "apisix";
+  kind: "nginx" | "apache" | "php-fpm" | "kong" | "apisix" | "traefik";
   container?: string;
   container_id?: string;
   container_image?: string;
