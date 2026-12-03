@@ -88,3 +88,18 @@ test("compareCertExpiry: nulls last in both directions", () => {
   assert.deepEqual(sort("asc"), [soon.cert_expires_at, late.cert_expires_at, null, null]);
   assert.deepEqual(sort("desc"), [late.cert_expires_at, soon.cert_expires_at, null, null]);
 });
+
+test("redirect: a sound certificate whose name redirects to a site with a bad one", () => {
+  const now = Date.parse("2026-12-03T00:00:00Z");
+  const sound = { has_https: true, cert_checked_at: "2026-12-01T00:00:00Z", cert_expires_at: "2027-03-01T00:00:00Z", cert_error: "" };
+  const bad = "x509: certificate has expired";
+  assert.equal(certState({ ...sound, obs_redirect_error: bad }, now), "redirect");
+  assert.equal(certTone("redirect"), "warning");
+  assert.equal(matchesCertFilter({ ...sound, obs_redirect_error: bad }, "error", now), true);
+  assert.equal(matchesCertFilter(sound, "error", now), false);
+  // Its own problem comes first.
+  assert.equal(certState({ ...sound, cert_error: "x509: unknown authority", obs_redirect_error: bad }, now), "untrusted");
+  assert.equal(certState({ ...sound, cert_expires_at: "2026-11-01T00:00:00Z", obs_redirect_error: bad }, now), "expired");
+  // A record with no https of its own still shows it.
+  assert.equal(certState({ has_https: false, cert_checked_at: null, cert_expires_at: null, cert_error: "", obs_redirect_error: bad }, now), "redirect");
+});

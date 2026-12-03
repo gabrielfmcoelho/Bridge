@@ -5,12 +5,15 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"net"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/models"
+	"github.com/gabrielfmcoelho/ssh-config-manager/internal/store"
 )
 
 // certScanConcurrency bounds the parallel TLS probes of a bulk scan.
@@ -94,7 +97,69 @@ func (s *DNSService) ScanCert(ctx context.Context, id int64) (*models.DNSRecord,
 	if err := s.dns.SetObservation(ctx, id, rec.DNSObservation); err != nil {
 		return nil, err
 	}
+	if _, err := s.inventoryRedirect(ctx, rec.Domain, rec.DNSObservation); err != nil {
+		return nil, err
+	}
 	return rec, nil
+}
+
+// lookupRedirect resolves a redirect's destination (a test swaps it).
+var lookupRedirect Resolver = LookupHost
+
+// inventoryRedirect adds the destination of a redirect to the inventory when
+// it lands on one of our own hosts and no record holds it yet: a name served
+// by a router the host scan doesn't read would otherwise never be watched. A
+// destination elsewhere (a login provider, another agency) is not ours to
+// list. The record takes the host's entidades and links to it, like a name
+// the host scan finds; a trashed name is never recreated. True when created.
+func (s *DNSService) inventoryRedirect(ctx context.Context, from string, o models.DNSObservation) (bool, error) {
+	to, err := url.Parse(o.ObsRedirect)
+	if o.ObsRedirect == "" || err != nil {
+		return false, nil
+	}
+	name, ok := LinkableName(to.Hostname())
+	if !ok {
+		return false, nil
+	}
+	ctx = store.WithSystemScope(ctx)
+	if _, found, trashed, err := s.dns.IDByDomain(ctx, name); err != nil || found || trashed {
+		return false, err
+	}
+	lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	addrs, _ := lookupRedirect(lctx, name)
+	cancel()
+	hosts := store.NewHostRepo(s.db)
+	var host *models.Host
+	for _, a := range addrs {
+		hs, err := hosts.LiveByHostname(ctx, a)
+		if err != nil {
+			return false, err
+		}
+		if len(hs) == 1 {
+			host = &hs[0]
+			break
+		}
+	}
+	if host == nil {
+		return false, nil
+	}
+	situacao, err := store.NewEnumOptionRepo(s.db).SituacaoValue(ctx, store.SituacaoActive)
+	if err != nil {
+		return false, err
+	}
+	rec := models.DNSRecord{Domain: name, HasHTTPS: to.Scheme == "https", Situacao: situacao,
+		Observacoes: fmt.Sprintf("Redirecionamento: destino de %s", from)}
+	if err := s.dns.Create(ctx, &rec); err != nil {
+		if store.IsUniqueViolation(err) {
+			return false, nil // a concurrent probe created it first
+		}
+		return false, err
+	}
+	if err := s.grants.CopyFrom(ctx, s.db, store.AssetHost, host.ID, store.AssetDNS, rec.ID); err != nil {
+		return false, err
+	}
+	_, err = s.dns.AddHostLink(ctx, rec.ID, host.ID)
+	return true, err
 }
 
 // CertScanSummary is the bulk scan outcome. Scanned/OK/Failed count the cert
@@ -107,6 +172,8 @@ type CertScanSummary struct {
 	Failed   int `json:"failed"`
 	Observed int `json:"observed"`
 	Online   int `json:"online"`
+	// Created counts redirect destinations added to the inventory.
+	Created int `json:"created"`
 }
 
 // ScanCerts observes every visible record (DNS/HTTP) and probes the
@@ -132,6 +199,7 @@ func (s *DNSService) ScanCerts(ctx context.Context) (CertScanSummary, error) {
 			defer func() { <-sem }()
 			o := probeObservation(ctx, rec.Domain, now)
 			oErr := s.dns.SetObservation(ctx, rec.ID, o)
+			created, rErr := s.inventoryRedirect(ctx, rec.Domain, o)
 			var c models.DNSCert
 			var cErr error
 			if rec.HasHTTPS {
@@ -144,6 +212,9 @@ func (s *DNSService) ScanCerts(ctx context.Context) (CertScanSummary, error) {
 			if o.ObsStatus == "online" {
 				sum.Online++
 			}
+			if created {
+				sum.Created++
+			}
 			if rec.HasHTTPS {
 				sum.Scanned++
 				if c.CertError != "" {
@@ -152,7 +223,7 @@ func (s *DNSService) ScanCerts(ctx context.Context) (CertScanSummary, error) {
 					sum.OK++
 				}
 			}
-			if err := errors.Join(oErr, cErr); err != nil {
+			if err := errors.Join(oErr, cErr, rErr); err != nil {
 				errs = append(errs, err)
 			}
 		})

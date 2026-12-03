@@ -155,9 +155,9 @@ func ProbeSites(ctx context.Context, names []string) map[string]SiteState {
 }
 
 func probeSite(ctx context.Context, name string) SiteState {
-	code, body := httpProbe(ctx, "https://"+name+"/", siteProbeLimit)
+	code, body, _ := httpProbe(ctx, "https://"+name+"/", siteProbeLimit)
 	if code == 0 {
-		code, body = httpProbe(ctx, "http://"+name+"/", siteProbeLimit)
+		code, body, _ = httpProbe(ctx, "http://"+name+"/", siteProbeLimit)
 	}
 	st := SiteState{Status: code}
 	if m := phpErrorText.FindStringSubmatch(body); m != nil {

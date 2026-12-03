@@ -23,7 +23,7 @@ func NewDNSRepo(db *sql.DB) *DNSRepo { return &DNSRepo{db: db} }
 const dnsCols = `id, domain, has_https, situacao, responsavel, observacoes, created_at, updated_at,
 	cert_not_before, cert_expires_at, cert_issuer, cert_subject, cert_sans, cert_error, cert_checked_at, deleted_at,
 	obs_record_type, obs_target, obs_http_status, obs_https_status, obs_status, observed_at,
-	ext_target, ext_observed_at, ` + dnsProxyExpr + ` AS proxy`
+	ext_target, ext_observed_at, ` + dnsProxyExpr + ` AS proxy, obs_redirect, obs_redirect_error`
 
 // dnsProxyExpr is models.DNSExternal.Proxy: the alias of one of the record's
 // internal targets, else of an external one (the team works from inside the
@@ -41,7 +41,7 @@ func scanDNS(scanner interface{ Scan(...any) error }, d *models.DNSRecord) error
 	return scanner.Scan(&d.ID, &d.Domain, &d.HasHTTPS, &d.Situacao, &d.Responsavel, &d.Observacoes, &d.CreatedAt, &d.UpdatedAt,
 		&d.CertNotBefore, &d.CertExpiresAt, &d.CertIssuer, &d.CertSubject, &d.CertSANs, &d.CertError, &d.CertCheckedAt, &d.DeletedAt,
 		&d.ObsRecordType, &d.ObsTarget, &d.ObsHTTPStatus, &d.ObsHTTPSStatus, &d.ObsStatus, &d.ObservedAt,
-		&d.ExtTarget, &d.ExtObservedAt, &d.Proxy)
+		&d.ExtTarget, &d.ExtObservedAt, &d.Proxy, &d.ObsRedirect, &d.ObsRedirectError)
 }
 
 // Create inserts a DNS record and sets d.ID.
@@ -141,7 +141,8 @@ func dnsWhere(ctx context.Context, f models.DNSFilter) ([]string, []any) {
 	case "30":
 		where = append(where, "cert_expires_at >= NOW() AND cert_expires_at < NOW() + INTERVAL '30 days'")
 	case "error":
-		where = append(where, "cert_error <> ''")
+		// The name's own certificate, or the one of where it redirects to.
+		where = append(where, "(cert_error <> '' OR obs_redirect_error <> '')")
 	case "unscanned":
 		where = append(where, "has_https = true AND cert_checked_at IS NULL")
 	}
@@ -254,8 +255,8 @@ func (r *DNSRepo) SetCert(ctx context.Context, id int64, c models.DNSCert) error
 func (r *DNSRepo) SetObservation(ctx context.Context, id int64, o models.DNSObservation) error {
 	vis, vargs := VisibleExpr(ctx, AssetDNS, "dns_records.id")
 	_, err := r.db.ExecContext(ctx,
-		`UPDATE dns_records SET obs_record_type = ?, obs_target = ?, obs_http_status = ?, obs_https_status = ?, obs_status = ?, observed_at = ? WHERE id = ? AND `+dnsLive+` AND `+vis,
-		append([]any{o.ObsRecordType, o.ObsTarget, o.ObsHTTPStatus, o.ObsHTTPSStatus, o.ObsStatus, o.ObservedAt, id}, vargs...)...,
+		`UPDATE dns_records SET obs_record_type = ?, obs_target = ?, obs_http_status = ?, obs_https_status = ?, obs_status = ?, observed_at = ?, obs_redirect = ?, obs_redirect_error = ? WHERE id = ? AND `+dnsLive+` AND `+vis,
+		append([]any{o.ObsRecordType, o.ObsTarget, o.ObsHTTPStatus, o.ObsHTTPSStatus, o.ObsStatus, o.ObservedAt, o.ObsRedirect, o.ObsRedirectError, id}, vargs...)...,
 	)
 	return err
 }
