@@ -1,6 +1,9 @@
 package cmd
 
 import (
+	// The daily routine's timezone is an IANA name; minimal images ship no zoneinfo.
+	_ "time/tzdata"
+
 	"context"
 	"fmt"
 	"io/fs"
@@ -91,6 +94,8 @@ var webCmd = &cobra.Command{
 		vault.NewShareLinkJanitor(db.SQL).WithFiles(api.ShareFileStore(db)).Start(ctx)
 		// Background: write API token usage counts every minute.
 		auth.StartTokenUsageFlusher(ctx, db.SQL)
+		// Background: the daily DNS and host scans, when an admin turned them on.
+		api.StartRoutines(ctx, db, configPath)
 
 		apiRouter := api.NewRouter(db, configPath)
 

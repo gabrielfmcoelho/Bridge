@@ -82,6 +82,9 @@ func NewRouter(db *database.DB, configPath string) http.Handler {
 	secretH := &secretHandlers{db: db, repo: secretRepo}
 	secretH.registerRoutes(rr) // /api/secrets/*
 
+	// /api/settings/routines: the daily scans (StartRoutines runs them).
+	(&routineHandlers{rt: &routines{db: db, configPath: configPath}}).registerRoutes(rr)
+
 	// (Per-secret /api/share/{token} retired in R3 — single-secret shares are
 	// now bundles; redemption is GET /api/share-bundle/{token} below.)
 

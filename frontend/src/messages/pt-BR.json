@@ -1961,6 +1961,25 @@
     "cleared": "Limpo"
   },
   "settings": {
+    "routines": {
+      "title": "Rotinas diárias",
+      "hint": "Varreduras que o Bridge faz sozinho uma vez por dia, para o inventário, os certificados e os dados de scan ficarem em dia sem ninguém precisar iniciar.",
+      "enabled": "Executar a rotina todos os dias",
+      "time": "Horário",
+      "timezone": "Fuso horário",
+      "timezoneHint": "Nome IANA, como America/Fortaleza.",
+      "scanDns": "Verificar os registros DNS",
+      "scanDnsHint": "Alvos, status HTTP, certificados e redirecionamentos de todos os registros.",
+      "scanHosts": "Fazer scan dos hosts",
+      "scanHostsHint": "Um scan em segundo plano de todos os hosts com login que funcionou. Aparece junto das outras execuções de scan.",
+      "runNow": "Executar agora",
+      "runNowConfirm": "Executar agora as varreduras marcadas?",
+      "started": "Rotina iniciada",
+      "startedHint": "Ela roda em segundo plano. O resultado aparece aqui quando terminar; recarregue a página para ver.",
+      "saved": "Rotinas salvas",
+      "lastDay": "Última execução diária",
+      "lastResult": "Último resultado"
+    },
     "hostBackups": {
       "title": "Backups de hosts",
       "hint": "Padrões dos backups feitos antes das atualizações e pelo \"Fazer backup agora\". O perfil de cada host pode trocar os caminhos, e uma execução pode trocá-los só daquela vez. A conexão é a da integração MinIO.",

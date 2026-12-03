@@ -13,6 +13,7 @@ import ImportTab from "./ImportTab";
 import BackupTab from "./BackupTab";
 import SSHCustomOpsTab from "./SSHCustomOpsTab";
 import HostBackupsTab from "./HostBackupsTab";
+import RoutinesTab from "./RoutinesTab";
 import ApiTokensPanel from "@/components/tokens/ApiTokensPanel";
 
 /** One Settings section: its URL (/settings/<key>), its label and side-nav
@@ -28,6 +29,7 @@ export interface SettingsTab {
 export const SETTINGS_TABS: SettingsTab[] = [
   { key: "enums", label: "settings.enums", group: "settings.groups.general", Component: EnumsTab },
   { key: "appearance", label: "settings.appearance", group: "settings.groups.general", minRole: "admin", Component: AppearanceTab },
+  { key: "routines", label: "settings.routines.title", group: "settings.groups.general", minRole: "admin", Component: RoutinesTab },
   { key: "users", label: "settings.users", group: "settings.groups.access", minRole: "admin", Component: UsersTab },
   { key: "entidades", label: "entidades.title", group: "settings.groups.access", minRole: "admin", Component: EntidadesTab },
   { key: "permissions", label: "settings.permissions.tabLabel", group: "settings.groups.access", minRole: "admin", Component: PermissionsTab },

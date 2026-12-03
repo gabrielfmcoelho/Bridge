@@ -1961,6 +1961,25 @@
     "cleared": "Cleared"
   },
   "settings": {
+    "routines": {
+      "title": "Daily routines",
+      "hint": "Scans Bridge runs on its own once a day, so the inventory, certificates and scan data stay current without anyone starting them.",
+      "enabled": "Run the routine every day",
+      "time": "Time",
+      "timezone": "Timezone",
+      "timezoneHint": "IANA name, such as America/Fortaleza.",
+      "scanDns": "Scan DNS records",
+      "scanDnsHint": "Targets, HTTP status, certificates and redirects of every record.",
+      "scanHosts": "Scan hosts",
+      "scanHostsHint": "A background scan of every host with a login that worked. It appears with the other scan runs.",
+      "runNow": "Run now",
+      "runNowConfirm": "Run the selected scans now?",
+      "started": "Routine started",
+      "startedHint": "It runs in the background. The outcome appears here when it finishes; reload the page to see it.",
+      "saved": "Routines saved",
+      "lastDay": "Last daily run",
+      "lastResult": "Last outcome"
+    },
     "hostBackups": {
       "title": "Host backups",
       "hint": "Defaults of the backups taken before updates and by \"Back up now\". Each host's profile can change the paths, and a run can change them just that once. The connection is the MinIO integration's.",

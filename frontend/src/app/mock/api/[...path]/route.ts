@@ -483,6 +483,8 @@ function pickOffering(body: OfferingBody): Partial<Offering> {
   return out;
 }
 
+let mockRoutines = { enabled: false, time: "04:00", timezone: "America/Fortaleza", scan_dns: true, scan_hosts: true, last_day: "", last_result: "" };
+
 // ── DNS proxy aliases ─────────────────────────────────────────────────────
 // ponytail: module state, not in db — a mock reset keeps the edited list.
 let mockProxyAliases: DNSProxyAlias[] = [
@@ -598,6 +600,20 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
       db.homePrefs[currentUser().id] = body;
       return json(body);
     }
+  }
+  // Settings › Rotinas. ponytail: module memory; "run now" only stamps an outcome.
+  if (p === "settings/routines" || p === "settings/routines/run") {
+    if (currentUser().role !== "admin") return json({ error: "forbidden" }, 403);
+    if (method === "PUT") {
+      const body = await readJSON<Partial<typeof mockRoutines>>(request);
+      if (body.time !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(body.time)) return json({ error: "time must be HH:MM" }, 400);
+      mockRoutines = { ...mockRoutines, ...body, last_day: mockRoutines.last_day, last_result: mockRoutines.last_result };
+    }
+    if (method === "POST") {
+      mockRoutines.last_result = `${new Date().toISOString()} DNS: ${db.dns.length} observed; hosts: scan run #1 started over ${db.hosts.length}`;
+      return json({ status: "started" }, 202);
+    }
+    return json(mockRoutines);
   }
   if (method === "GET" && p === "settings/appearance") {
     return json({ app_name: "Bridge", app_color: "#6366f1", app_logo: "" });

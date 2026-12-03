@@ -62,6 +62,23 @@ func (r *AppSettingsRepo) Set(ctx context.Context, key, value string) error {
 	return err
 }
 
+// Claim sets key to value and reports whether this call changed it: false
+// when it already held value. One statement, so of several callers racing
+// for the same value exactly one gets true (the daily routine's "today").
+func (r *AppSettingsRepo) Claim(ctx context.Context, key, value string) (bool, error) {
+	res, err := r.db.ExecContext(ctx,
+		`INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+		 WHERE app_settings.value <> excluded.value`,
+		key, value,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // Update upserts the branding triple in one transaction.
 func (r *AppSettingsRepo) Update(ctx context.Context, s *models.AppSettings) error {
 	tx, err := r.db.BeginTx(ctx, nil)
