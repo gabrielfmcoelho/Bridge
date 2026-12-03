@@ -2339,4 +2339,11 @@ var migrationsPostgres = []string{
 	ALTER TABLE share_bundle_access_log DROP CONSTRAINT IF EXISTS share_bundle_access_log_action_check;
 	ALTER TABLE share_bundle_access_log ADD CONSTRAINT share_bundle_access_log_action_check
 		CHECK (action IN ('redeem','reveal','send','denied','file_download','upload','submission_download','submission_status','submission_purge'));`,
+
+	// Version 138: a project's backlog on a share link. Item type 'issues'
+	// references the project by ref_id; its filter (board columns, assignee
+	// names) is JSON in the selector column, like an api_doc's selector.
+	`ALTER TABLE share_bundle_items DROP CONSTRAINT IF EXISTS share_bundle_items_item_type_check;
+	ALTER TABLE share_bundle_items ADD CONSTRAINT share_bundle_items_item_type_check
+		CHECK (item_type IN ('secret','api_doc','wiki_doc','wiki_collection','file','issues'));`,
 }

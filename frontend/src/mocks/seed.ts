@@ -16,6 +16,7 @@ import type {
   ServiceRequest,
   RequestEvent,
   Contact,
+  Issue,
 } from "@/lib/types";
 import type { Seed } from "./db";
 
@@ -945,6 +946,7 @@ export function seed(): Seed {
     requests: requests(offeringList),
     events: events(userList),
     ...shares(),
+    issues: issues(),
     proxmoxServers: [
       { id: 1, name: "Cluster SEAD 1", base_url: "https://pve1.sead.pi.gov.br:8006", token_id: "bridge@pve!sync", has_token: true, token: "mock", skip_verify: true, enabled: true, created_at: "2026-09-01T10:00:00Z", updated_at: "2026-09-01T10:00:00Z" },
       { id: 2, name: "Cluster SEAD 2", base_url: "https://pve2.sead.pi.gov.br:8006", token_id: "bridge@pve!sync", has_token: true, token: "mock", skip_verify: true, enabled: false, created_at: "2026-09-02T10:00:00Z", updated_at: "2026-09-02T10:00:00Z" },
@@ -953,9 +955,38 @@ export function seed(): Seed {
   };
 }
 
+// Project 1's board, as its backlog on a share link reads it (bundle 6): items
+// with a markdown specification, one with none, one done — and the two that
+// never leave Bridge, an archived one and one created from a monitoring alert.
+function issues(): Issue[] {
+  const mk = (id: number, status: string, position: number, title: string, description: string, o: Partial<Issue> = {}): Issue => ({
+    id, project_id: 1, service_id: null, entity_type: "project", entity_id: 1, title, description, status, priority: "medium",
+    assignee: "", source: "manual", source_ref: "", created_by: 1, position,
+    created_at: "2026-11-03T09:00:00Z", updated_at: "2026-11-27T14:00:00Z", ...o,
+  });
+  return [
+    mk(101, "in_progress", 0, "Login único com gov.br",
+      "## Objetivo\n\nPermitir que o servidor entre no portal com a conta **gov.br**, sem criar outra senha.\n\n## Critérios de aceite\n\n- Botão \"Entrar com gov.br\" na tela de login\n- O primeiro acesso vincula o CPF ao cadastro do servidor\n- Contas de nível bronze veem como subir de nível\n\n> Depende da homologação do cliente OAuth junto ao gov.br.",
+      { priority: "critical", expected_end_date: "2026-12-15", assignee_ids: [1, 8] }),
+    mk(102, "in_progress", 1, "Consulta de contracheque",
+      "Listar os contracheques dos últimos 12 meses e permitir baixar cada um em PDF.\n\n| Campo | Origem |\n|---|---|\n| Competência | folha |\n| Valor líquido | folha |\n",
+      { priority: "high", expected_end_date: "2026-12-20", assignee_ids: [7] }),
+    mk(103, "review", 0, "Tela de dados cadastrais", "Mostrar nome, matrícula, órgão e lotação. Somente leitura nesta etapa.", { assignee_ids: [1] }),
+    mk(104, "todo", 0, "Solicitação de férias",
+      "1. O servidor escolhe o período\n2. A chefia imediata aprova\n3. O RH confirma\n\nAs regras de saldo estão em `docs/ferias.md`.",
+      { priority: "high", expected_end_date: "2027-01-30" }),
+    mk(105, "todo", 1, "Aviso de manutenção programada", ""),
+    mk(106, "backlog", 0, "Aplicativo para celular", "Avaliar se o portal responsivo basta antes de abrir um aplicativo.", { priority: "low" }),
+    mk(107, "done", 0, "Protótipo navegável", "Protótipo validado com a SGA em outubro.", { end_date: "2026-10-28" }),
+    mk(108, "todo", 2, "Migrar o servidor de homologação", "Anotação interna: trocar a senha do banco antes.", { archived: true }),
+    mk(109, "todo", 3, "Disco cheio em srv-sga-web01", "Alerta do Sentinel: /var em 96%.", { source: "alert", priority: "critical" }),
+  ];
+}
+
 // Share bundles for /shares: a recoverable live link with a passphrase, a
-// legacy one (no stored token — reveal answers 409), a revoked one, and one
-// that collects workbooks for project 1 (a template out, one file received).
+// legacy one (no stored token — reveal answers 409), a revoked one, one that
+// collects workbooks for project 1 (a template out, one file received), and
+// one carrying project 1's backlog.
 function shares(): Pick<Seed, "contacts" | "shareBundles" | "shareAccessLog" | "shareFiles" | "shareSubmissions"> {
   const contact = (id: number, name: string, entity: string): Contact => ({
     id, name, phone: "", role: "", entity, notes: "", is_external: true,
@@ -1005,6 +1036,13 @@ function shares(): Pick<Seed, "contacts" | "shareBundles" | "shareAccessLog" | "
         accepts_uploads: true, upload_max_files: 10, upload_max_bytes: 5 << 20, project_id: 1,
         items: [{ type: "file", ref_id: 1, label: "modelo-servidores.xlsx" }],
         token: "mock-token-sefaz", passphrase: "sefaz-2026",
+      },
+      // Project 1's backlog, every column, with assignee names. No passphrase: /share/mock-token-backlog opens at once.
+      {
+        ...base, id: 6, title: "Backlog: Portal do Servidor Estadual", created_at: "2026-11-26T09:00:00Z", expires_at: "2027-06-30T00:00:00Z",
+        has_passphrase: false, recoverable: true, recipient_contact_id: 2, recipient_name: "Lia Exemplo", recipient_label: "Vobys",
+        items: [{ type: "issues", ref_id: 1, label: "Portal do Servidor Estadual", selector: '{"statuses":["backlog","todo","in_progress","review","done"],"assignees":true}' }],
+        token: "mock-token-backlog",
       },
     ],
     shareAccessLog: [

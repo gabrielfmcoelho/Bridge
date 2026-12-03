@@ -4,21 +4,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocale } from "@/contexts/LocaleContext";
 import { useTheme } from "@/contexts/ThemeContext";
-import { marked } from "marked";
-import DOMPurify from "isomorphic-dompurify";
+import { renderMarkdown } from "@/lib/markdown";
 import IconButton from "@/components/ui/IconButton";
 import Icon from "@/components/ui/Icon";
 import { ICON_PATHS } from "@/lib/icon-paths";
 
-marked.setOptions({ breaks: true, gfm: true });
-
-// renderMarkdown is the single sanitized markdown → HTML pipeline. marked.parse
-// output is passed through DOMPurify before it ever reaches
-// the DOM — mandatory because share/wiki content is rendered on
-// the public, unauthenticated redeem page.
-export function renderMarkdown(content: string): string {
-  return DOMPurify.sanitize(marked.parse(content) as string);
-}
+// The sanitized markdown → HTML pipeline lives in lib/markdown (pure, tested).
+export { renderMarkdown };
 
 // Outline fences diagrams as ```mermaidjs; plain ```mermaid is the common spelling.
 const MERMAID_SELECTOR = "pre > code.language-mermaid, pre > code.language-mermaidjs";

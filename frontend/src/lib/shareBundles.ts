@@ -1,4 +1,4 @@
-import type { ShareBundleItemView, ShareBundleView } from "./types";
+import type { IssueStatus, IssuesSelector, ShareBundleItemView, ShareBundleView, ShareItemInput } from "./types";
 
 export type BundleStatus = "live" | "revoked" | "archived" | "expired" | "exhausted";
 export const BUNDLE_STATUSES: BundleStatus[] = ["live", "revoked", "archived", "expired", "exhausted"];
@@ -15,19 +15,76 @@ export function bundleStatus(
   return "live";
 }
 
-export const ITEM_GROUPS = ["api", "wiki", "secret", "file"] as const;
+export const ITEM_GROUPS = ["api", "wiki", "secret", "file", "backlog"] as const;
 export type ItemGroup = (typeof ITEM_GROUPS)[number];
 
-/** An item's group on the shares page: API docs, wiki pages/collections, secrets, files. */
+/** An item's group on the shares page: API docs, wiki pages/collections, secrets, files, project backlogs. */
 export const itemGroup = (it: Pick<ShareBundleItemView, "type">): ItemGroup =>
-  it.type === "api_doc" ? "api" : it.type === "secret" ? "secret" : it.type === "file" ? "file" : "wiki";
+  it.type === "api_doc" ? "api" : it.type === "secret" ? "secret" : it.type === "file" ? "file" : it.type === "issues" ? "backlog" : "wiki";
 
-/** Item labels by group, in a fixed order; empty groups are left out. */
-export function groupItems(items: ShareBundleItemView[]): { group: ItemGroup; labels: string[] }[] {
+/** Item labels by group, in a fixed order; empty groups are left out. label: how an item reads (a backlog adds its filter). */
+export function groupItems(
+  items: ShareBundleItemView[],
+  label: (it: ShareBundleItemView) => string = (it) => it.label,
+): { group: ItemGroup; labels: string[] }[] {
   return ITEM_GROUPS
-    .map((group) => ({ group, labels: items.filter((it) => itemGroup(it) === group).map((it) => it.label) }))
+    .map((group) => ({ group, labels: items.filter((it) => itemGroup(it) === group).map(label) }))
     .filter((g) => g.labels.length > 0);
 }
+
+/**
+ * An item of a link as the replace-items request takes it, unchanged: an API
+ * keeps its selector, a backlog its filter. Every item that stays on a link
+ * goes back through here: one sent without its filter gets the default one.
+ */
+export function itemInput(it: ShareBundleItemView): ShareItemInput {
+  const parsed = it.selector ? JSON.parse(it.selector) : undefined;
+  return {
+    type: it.type,
+    ref_id: it.ref_id || undefined,
+    ref_key: it.ref_key || undefined,
+    ...(it.type === "issues" ? { issues: parsed ?? {} } : parsed ? { selector: parsed } : {}),
+  };
+}
+
+// The board's columns, in board order (components/issues/issueStatus.ts; this file imports no values, so Node can test it).
+const BOARD: IssueStatus[] = ["backlog", "todo", "in_progress", "review", "done"];
+// How a guest reads a backlog: what is moving first, what is finished last.
+const READING_ORDER: IssueStatus[] = ["in_progress", "review", "todo", "backlog", "done"];
+
+/** A backlog's items by status, in reading order; each group keeps the board's order and empty ones are left out. */
+export function groupBacklog<T extends { status: string }>(issues: T[]): { status: IssueStatus; issues: T[] }[] {
+  return READING_ORDER
+    .map((status) => ({ status, issues: issues.filter((i) => i.status === status) }))
+    .filter((g) => g.issues.length > 0);
+}
+
+/** A backlog item's filter with nothing left implicit. */
+export interface IssuesFilter {
+  statuses: IssueStatus[];
+  assignees: boolean;
+}
+
+/** An "issues" item's filter read from its selector, columns in board order. None named = every column but done, as the server reads it. */
+export function parseIssuesFilter(selector?: string): IssuesFilter {
+  let raw: IssuesSelector = {};
+  try {
+    raw = (JSON.parse(selector || "{}") as IssuesSelector | null) ?? {};
+  } catch {
+    // unreadable: the defaults, as on the server
+  }
+  const named = BOARD.filter((s) => Array.isArray(raw.statuses) && raw.statuses.includes(s));
+  return { statuses: named.length ? named : BOARD.slice(0, -1), assignees: raw.assignees === true };
+}
+
+/** A backlog filter in a few words: "A Fazer, Em Progresso · com responsáveis". */
+export function issuesFilterSummary(f: IssuesFilter, statusLabel: Record<string, string>, withAssignees: string): string {
+  const columns = f.statuses.map((s) => statusLabel[s] ?? s).join(", ");
+  return f.assignees ? `${columns} · ${withAssignees}` : columns;
+}
+
+/** A YYYY-MM-DD day as a local date: new Date("2026-12-15") is UTC midnight, which is still the 14th in Brazil. */
+export const localDay = (day: string): Date => new Date(`${day}T00:00:00`);
 
 /** Who the link is for, as one line: contact name and/or free text. */
 export function recipientText(b: Pick<ShareBundleView, "recipient_name" | "recipient_label">): string {

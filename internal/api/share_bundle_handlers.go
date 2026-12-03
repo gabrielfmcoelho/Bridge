@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/auth"
@@ -58,7 +59,7 @@ type createBundleRequest struct {
 // handleCreate godoc
 //
 //	@Summary		Create a share bundle
-//	@Description	Any role; the caller must be able to access every item (secrets must be personal; a "file" item is a share file in the caller's reach). Answers the bundle metadata plus the raw "token" and its guest "url" (/share/{token}) — shown only here. ttl_seconds < 0 means no expiry. accepts_uploads (editor) lets the guest send .xlsx files back, up to upload_max_files / upload_max_bytes (0 = 10 files of 5 MB; at most 50 of 20 MB); such a link may have no items, always has a passphrase of at least 12 characters — Bridge generates one when none is given and answers it once in "passphrase" — and needs object storage (503 without). project_id ties the link to a project on whose responsible side the caller is (404 otherwise); that side then reads the link and what it receives. 502 when a wiki item is requested but the wiki integration is unavailable.
+//	@Description	Any role; the caller must be able to access every item (secrets must be personal; a "file" item is a share file in the caller's reach; an "issues" item is the backlog of a project the caller sees — ref_id the project, "issues" its filter: {statuses: board columns, empty = all but done; assignees: send assignee names} — previewed with GET /api/projects/{id}/share-backlog). Answers the bundle metadata plus the raw "token" and its guest "url" (/share/{token}) — shown only here. ttl_seconds < 0 means no expiry. accepts_uploads (editor) lets the guest send .xlsx files back, up to upload_max_files / upload_max_bytes (0 = 10 files of 5 MB; at most 50 of 20 MB); such a link may have no items, always has a passphrase of at least 12 characters — Bridge generates one when none is given and answers it once in "passphrase" — and needs object storage (503 without). project_id ties the link to a project on whose responsible side the caller is (404 otherwise); that side then reads the link and what it receives. 502 when a wiki item is requested but the wiki integration is unavailable.
 //	@Tags			share-bundles
 //	@Accept			json
 //	@Produce		json
@@ -148,7 +149,7 @@ func (h *bundleHandlers) handleCreate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, vault.ErrShareTargetNotPersonal):
 		jsonError(w, http.StatusBadRequest, "only personal secrets may be shared")
 	case errors.Is(err, vault.ErrBundleInvalidItem):
-		jsonError(w, http.StatusBadRequest, "invalid bundle item type")
+		jsonError(w, http.StatusBadRequest, "invalid bundle item: unknown type, a second backlog of the same project, or a backlog column the board does not have")
 	case errors.Is(err, vault.ErrBundleRecipientInvalid):
 		jsonError(w, http.StatusBadRequest, "recipient contact not found")
 	case errors.Is(err, vault.ErrBundlePassphraseRequired):
@@ -307,7 +308,7 @@ func (h *bundleHandlers) handleReissue(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, vault.ErrShareTargetNotPersonal):
 		jsonError(w, http.StatusBadRequest, "only personal secrets may be shared")
 	case errors.Is(err, vault.ErrBundleInvalidItem):
-		jsonError(w, http.StatusBadRequest, "invalid bundle item type")
+		jsonError(w, http.StatusBadRequest, "invalid bundle item: unknown type, a second backlog of the same project, or a backlog column the board does not have")
 	case errors.Is(err, vault.ErrBundleRecipientInvalid):
 		jsonError(w, http.StatusBadRequest, "recipient contact not found")
 	case errors.Is(err, vault.ErrSecretNotFound), errors.Is(err, vault.ErrBundleItemNotFound):
@@ -481,7 +482,7 @@ func (h *bundleHandlers) handleUpdateItems(w http.ResponseWriter, r *http.Reques
 	case errors.Is(err, vault.ErrBundleEmpty):
 		jsonError(w, http.StatusBadRequest, "a share bundle must contain at least one item")
 	case errors.Is(err, vault.ErrBundleInvalidItem):
-		jsonError(w, http.StatusBadRequest, "invalid bundle item type")
+		jsonError(w, http.StatusBadRequest, "invalid bundle item: unknown type, a second backlog of the same project, or a backlog column the board does not have")
 	case errors.Is(err, vault.ErrBundleRecipientInvalid):
 		jsonError(w, http.StatusBadRequest, "recipient contact not found")
 	case errors.Is(err, vault.ErrSecretNotFound), errors.Is(err, vault.ErrBundleItemNotFound):
@@ -611,6 +612,48 @@ func (h *bundleHandlers) handleReveal(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleBacklogPreview godoc
+//
+//	@Summary		Preview a project's backlog as a share link shows it
+//	@Description	Any role; the caller must see the project (404 otherwise). Exactly what a guest gets from a link carrying an "issues" item with this filter, read now: the board's items a person wrote (never the ones created from alerts or vulnerability findings), not archived, in the chosen columns, with title, description, status, priority and dates — and nothing else of the item. Use it before creating the link: the description is the specification the guest reads.
+//	@Tags			share-bundles
+//	@Produce		json
+//	@Param			id			path		int		true	"Project ID"
+//	@Param			statuses	query		string	false	"Board columns, comma-separated (backlog, todo, in_progress, review, done); empty = all but done"
+//	@Param			assignees	query		bool	false	"Send assignee names"
+//	@Success		200			{object}	vault.BundleBacklog
+//	@Failure		400			{object}	httpx.ErrorResponse
+//	@Failure		401			{object}	httpx.ErrorResponse
+//	@Failure		404			{object}	httpx.ErrorResponse
+//	@Router			/api/projects/{id}/share-backlog [get]
+func (h *bundleHandlers) handleBacklogPreview(w http.ResponseWriter, r *http.Request) {
+	actor, ok := actorFrom(r)
+	if !ok {
+		jsonError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	id, err := pathInt64(r, "id")
+	if err != nil {
+		jsonBadRequest(w, r, "invalid project id", err)
+		return
+	}
+	sel := vault.IssuesSelector{Assignees: r.URL.Query().Get("assignees") == "true" || r.URL.Query().Get("assignees") == "1"}
+	if s := r.URL.Query().Get("statuses"); s != "" {
+		sel.Statuses = strings.Split(s, ",")
+	}
+	b, err := h.repo.ProjectBacklog(r.Context(), actor, id, sel)
+	switch {
+	case err == nil:
+		jsonOK(w, b)
+	case errors.Is(err, vault.ErrBundleProjectNotFound):
+		jsonError(w, http.StatusNotFound, "project not found")
+	case errors.Is(err, vault.ErrBundleInvalidItem):
+		jsonError(w, http.StatusBadRequest, "statuses must be backlog, todo, in_progress, review or done")
+	default:
+		jsonServerError(w, r, "preview backlog", err)
+	}
+}
+
 // handleRevokeAll godoc
 //
 //	@Summary		Revoke every share bundle
@@ -652,7 +695,7 @@ type publicBundleHandlers struct {
 // handleRedeem godoc
 //
 //	@Summary		Redeem a share bundle
-//	@Description	Public, no auth; the token is the capability. Returns the resolved contents, including decrypted secret payloads, and counts a view. "files" lists the files to download (GET .../files/{id}); accepts_uploads says the guest may send .xlsx files back (POST .../submissions) within upload_max_files / upload_max_bytes. usage holds, per shared Keycloak key, its own last-30-days requests from SigNoz (absent when SigNoz is off). Unknown, expired, revoked and exhausted links all answer 404; a missing or wrong passphrase answers 401, and ten wrong ones lock the link for 15 minutes (429, like going past 60 requests a minute from one address). The passphrase goes percent-encoded in the X-Share-Passphrase header, never in the URL. Sent with Cache-Control: no-store and Referrer-Policy: no-referrer.
+//	@Description	Public, no auth; the token is the capability. Returns the resolved contents, including decrypted secret payloads, and counts a view. "files" lists the files to download (GET .../files/{id}); "backlogs" holds each shared project board as it is now (items a person wrote, in board order, each with its markdown description); accepts_uploads says the guest may send .xlsx files back (POST .../submissions) within upload_max_files / upload_max_bytes. usage holds, per shared Keycloak key, its own last-30-days requests from SigNoz (absent when SigNoz is off). Unknown, expired, revoked and exhausted links all answer 404; a missing or wrong passphrase answers 401, and ten wrong ones lock the link for 15 minutes (429, like going past 60 requests a minute from one address). The passphrase goes percent-encoded in the X-Share-Passphrase header, never in the URL. Sent with Cache-Control: no-store and Referrer-Policy: no-referrer.
 //	@Tags			share-bundles
 //	@Produce		json
 //	@Param			token				path		string	true	"Raw bundle token"

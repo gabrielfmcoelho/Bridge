@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"database/sql"
 	"log"
 	"net/http"
@@ -29,6 +30,33 @@ func loadVisibleIssue(r *http.Request, db *sql.DB, id int64) *models.Issue {
 		return nil
 	}
 	return issue
+}
+
+// settleIssueEdit pins what an edit may not decide on its own. A project's
+// board can go out on a share link, so where an item sits and where it came
+// from are the server's word:
+//   - the parent defaults to the stored one, and a NEW parent must be one the
+//     caller sees — an item can't be moved onto a board its author can't see;
+//   - the origin stays what creation recorded (an edit can't turn an alert's
+//     item into a person's); a blank one becomes "manual", since a person is
+//     editing it now.
+//
+// False = already answered 404.
+func settleIssueEdit(w http.ResponseWriter, r *http.Request, db *sql.DB, existing, req *models.Issue) bool {
+	if req.EntityType == "" {
+		req.EntityType = existing.EntityType
+	}
+	if req.EntityID == 0 {
+		req.EntityID = existing.EntityID
+	}
+	if req.EntityType != existing.EntityType || req.EntityID != existing.EntityID {
+		if ok, err := store.CanSee(r.Context(), db, store.AssetType(req.EntityType), req.EntityID); err != nil || !ok {
+			jsonError(w, http.StatusNotFound, "parent not found")
+			return false
+		}
+	}
+	req.Source = cmp.Or(existing.Source, "manual")
+	return true
 }
 
 // issueWithLinks is an issue list row with its assignee and alert IDs.
@@ -152,6 +180,14 @@ func (h *globalIssueHandlers) handleCreate(w http.ResponseWriter, r *http.Reques
 		jsonError(w, http.StatusNotFound, "parent not found")
 		return
 	}
+	// On any other parent project_id is the caller's word: it puts the item on
+	// that project's board, so it must be a project they see.
+	if req.EntityType != "project" && req.ProjectID != nil {
+		if ok, err := store.CanSee(r.Context(), h.db.SQL, store.AssetProject, *req.ProjectID); err != nil || !ok {
+			jsonError(w, http.StatusNotFound, "parent not found")
+			return
+		}
+	}
 	// An entidade parent has no grant rows to prove it exists, and admins skip
 	// the predicate entirely, so check the row (issues.entity_id has no FK).
 	if req.EntityType == string(store.AssetEntidade) {
@@ -230,20 +266,14 @@ func (h *globalIssueHandlers) handleUpdate(w http.ResponseWriter, r *http.Reques
 
 	req.ID = issueID
 	req.CreatedBy = existing.CreatedBy
-	if req.EntityType == "" {
-		req.EntityType = existing.EntityType
-	}
-	if req.EntityID == 0 {
-		req.EntityID = existing.EntityID
+	if !settleIssueEdit(w, r, h.db.SQL, existing, &req.Issue) {
+		return
 	}
 	if req.Status == "" {
 		req.Status = existing.Status
 	}
 	if req.Priority == "" {
 		req.Priority = existing.Priority
-	}
-	if req.Source == "" {
-		req.Source = existing.Source
 	}
 	// Preserve auto-managed date fields
 	if req.StartDate == "" {

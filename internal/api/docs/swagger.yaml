@@ -2979,6 +2979,10 @@ definitions:
         items:
           $ref: '#/definitions/vault.BundleAPIDocItem'
         type: array
+      backlogs:
+        items:
+          $ref: '#/definitions/vault.BundleBacklog'
+        type: array
       description:
         type: string
       files:
@@ -6948,6 +6952,17 @@ definitions:
       user_agent:
         type: string
     type: object
+  vault.BundleBacklog:
+    properties:
+      issues:
+        items:
+          $ref: '#/definitions/vault.BundleIssue'
+        type: array
+      project:
+        type: string
+      truncated:
+        type: boolean
+    type: object
   vault.BundleFileItem:
     properties:
       id:
@@ -6957,8 +6972,40 @@ definitions:
       size_bytes:
         type: integer
     type: object
+  vault.BundleIssue:
+    properties:
+      assignees:
+        items:
+          type: string
+        type: array
+      description:
+        description: 'markdown: the item''s specification'
+        type: string
+      end_date:
+        type: string
+      expected_end_date:
+        type: string
+      id:
+        type: integer
+      priority:
+        type: string
+      start_date:
+        type: string
+      status:
+        type: string
+      title:
+        type: string
+      updated_at:
+        type: string
+    type: object
   vault.BundleItemInput:
     properties:
+      issues:
+        allOf:
+        - $ref: '#/definitions/vault.IssuesSelector'
+        description: |-
+          Issues is the filter of an "issues" item (a project's backlog): which
+          board columns, and whether assignee names go along. nil = the defaults.
       ref_id:
         type: integer
       ref_key:
@@ -6978,7 +7025,7 @@ definitions:
         description: string UUID for wiki items
         type: string
       selector:
-        description: raw JSON for api_doc
+        description: 'raw JSON: an api_doc''s selector, an issues item''s filter'
         type: string
       type:
         type: string
@@ -7169,6 +7216,15 @@ definitions:
       hosts:
         description: hosts now linked
         type: integer
+    type: object
+  vault.IssuesSelector:
+    properties:
+      assignees:
+        type: boolean
+      statuses:
+        items:
+          type: string
+        type: array
     type: object
   vault.SecretView:
     properties:
@@ -15344,6 +15400,52 @@ paths:
       summary: Restore a project from the trash
       tags:
       - projects
+  /api/projects/{id}/share-backlog:
+    get:
+      description: 'Any role; the caller must see the project (404 otherwise). Exactly
+        what a guest gets from a link carrying an "issues" item with this filter,
+        read now: the board''s items a person wrote (never the ones created from alerts
+        or vulnerability findings), not archived, in the chosen columns, with title,
+        description, status, priority and dates — and nothing else of the item. Use
+        it before creating the link: the description is the specification the guest
+        reads.'
+      parameters:
+      - description: Project ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Board columns, comma-separated (backlog, todo, in_progress, review,
+          done); empty = all but done
+        in: query
+        name: statuses
+        type: string
+      - description: Send assignee names
+        in: query
+        name: assignees
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/vault.BundleBacklog'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Preview a project's backlog as a share link shows it
+      tags:
+      - share-bundles
   /api/projects/{id}/share-bundles:
     get:
       description: Editor on the project's responsible side — an org unit holding
@@ -18343,15 +18445,17 @@ paths:
     get:
       description: 'Public, no auth; the token is the capability. Returns the resolved
         contents, including decrypted secret payloads, and counts a view. "files"
-        lists the files to download (GET .../files/{id}); accepts_uploads says the
-        guest may send .xlsx files back (POST .../submissions) within upload_max_files
-        / upload_max_bytes. usage holds, per shared Keycloak key, its own last-30-days
-        requests from SigNoz (absent when SigNoz is off). Unknown, expired, revoked
-        and exhausted links all answer 404; a missing or wrong passphrase answers
-        401, and ten wrong ones lock the link for 15 minutes (429, like going past
-        60 requests a minute from one address). The passphrase goes percent-encoded
-        in the X-Share-Passphrase header, never in the URL. Sent with Cache-Control:
-        no-store and Referrer-Policy: no-referrer.'
+        lists the files to download (GET .../files/{id}); "backlogs" holds each shared
+        project board as it is now (items a person wrote, in board order, each with
+        its markdown description); accepts_uploads says the guest may send .xlsx files
+        back (POST .../submissions) within upload_max_files / upload_max_bytes. usage
+        holds, per shared Keycloak key, its own last-30-days requests from SigNoz
+        (absent when SigNoz is off). Unknown, expired, revoked and exhausted links
+        all answer 404; a missing or wrong passphrase answers 401, and ten wrong ones
+        lock the link for 15 minutes (429, like going past 60 requests a minute from
+        one address). The passphrase goes percent-encoded in the X-Share-Passphrase
+        header, never in the URL. Sent with Cache-Control: no-store and Referrer-Policy:
+        no-referrer.'
       parameters:
       - description: Raw bundle token
         in: path
@@ -18586,9 +18690,12 @@ paths:
     post:
       consumes:
       - application/json
-      description: Any role; the caller must be able to access every item (secrets
-        must be personal; a "file" item is a share file in the caller's reach). Answers
-        the bundle metadata plus the raw "token" and its guest "url" (/share/{token})
+      description: 'Any role; the caller must be able to access every item (secrets
+        must be personal; a "file" item is a share file in the caller''s reach; an
+        "issues" item is the backlog of a project the caller sees — ref_id the project,
+        "issues" its filter: {statuses: board columns, empty = all but done; assignees:
+        send assignee names} — previewed with GET /api/projects/{id}/share-backlog).
+        Answers the bundle metadata plus the raw "token" and its guest "url" (/share/{token})
         — shown only here. ttl_seconds < 0 means no expiry. accepts_uploads (editor)
         lets the guest send .xlsx files back, up to upload_max_files / upload_max_bytes
         (0 = 10 files of 5 MB; at most 50 of 20 MB); such a link may have no items,
@@ -18597,7 +18704,7 @@ paths:
         (503 without). project_id ties the link to a project on whose responsible
         side the caller is (404 otherwise); that side then reads the link and what
         it receives. 502 when a wiki item is requested but the wiki integration is
-        unavailable.
+        unavailable.'
       parameters:
       - description: Title, lifetime, optional passphrase and items
         in: body

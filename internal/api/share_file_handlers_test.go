@@ -468,3 +468,70 @@ func TestShareFileHandlers_NoStorage(t *testing.T) {
 		t.Errorf("upload template: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// The owner's preview and a link's "issues" item through the HTTP layer.
+func TestBacklogHandlers(t *testing.T) {
+	f := newExchangeHandlerFixture(t)
+	pid := strconv.FormatInt(f.project, 10)
+	for _, it := range []models.Issue{
+		{Title: "Login gov.br", Description: "## Critérios\n- entrar com gov.br", Status: "todo", Source: "manual"},
+		{Title: "Disco cheio", Status: "todo", Source: "alert"},
+		{Title: "Entregue", Status: "done", Source: "manual"},
+	} {
+		it.ProjectID, it.CreatedBy, it.Priority = &f.project, f.owner.ID, "medium"
+		if err := models.CreateIssue(f.d.SQL, &it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	preview := func(r *http.Request) *httptest.ResponseRecorder {
+		r.SetPathValue("id", pid)
+		rec := httptest.NewRecorder()
+		f.bh.handleBacklogPreview(rec, r)
+		return rec
+	}
+	rec := preview(f.onNTGD(f.owner, httptest.NewRequest(http.MethodGet, "/api/projects/1/share-backlog", nil)))
+	got := decodeJSONAs[vault.BundleBacklog](t, rec)
+	if rec.Code != http.StatusOK || len(got.Issues) != 1 || got.Issues[0].Title != "Login gov.br" || !strings.Contains(got.Issues[0].Description, "Critérios") {
+		t.Fatalf("preview: %d %s", rec.Code, rec.Body)
+	}
+	rec = preview(f.onNTGD(f.owner, httptest.NewRequest(http.MethodGet, "/api/projects/1/share-backlog?statuses=done,todo", nil)))
+	if got := decodeJSONAs[vault.BundleBacklog](t, rec); len(got.Issues) != 2 {
+		t.Fatalf("preview with done: %d %s", rec.Code, rec.Body)
+	}
+	if rec := preview(f.onNTGD(f.owner, httptest.NewRequest(http.MethodGet, "/api/projects/1/share-backlog?statuses=nope", nil))); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown column: %d", rec.Code)
+	}
+	var sga int64
+	if err := f.d.SQL.QueryRow(`SELECT id FROM entidades WHERE slug = 'sga'`).Scan(&sga); err != nil {
+		t.Fatal(err)
+	}
+	outsider := f.as(f.other, httptest.NewRequest(http.MethodGet, "/api/projects/1/share-backlog", nil))
+	outsider = outsider.WithContext(store.WithScope(outsider.Context(), store.Scope{EntidadeIDs: []int64{sga}}))
+	if rec := preview(outsider); rec.Code != http.StatusNotFound {
+		t.Fatalf("preview of a project the caller can't see: %d", rec.Code)
+	}
+
+	// The link, and what its guest gets.
+	rec = httptest.NewRecorder()
+	f.bh.handleCreate(rec, f.onNTGD(f.owner, httptest.NewRequest(http.MethodPost, "/api/share-bundles",
+		strings.NewReader(`{"title":"Imóveis PI","ttl_seconds":3600,"items":[{"type":"issues","ref_id":`+pid+`,"issues":{"statuses":["todo"]}}]}`))))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create link: %d %s", rec.Code, rec.Body)
+	}
+	tok := decodeJSONAs[struct {
+		Token string `json:"token"`
+	}](t, rec).Token
+	r := httptest.NewRequest(http.MethodGet, "/api/share-bundle/x", nil)
+	r.SetPathValue("token", tok)
+	rec = httptest.NewRecorder()
+	(&publicBundleHandlers{repo: f.repo, db: f.d}).handleRedeem(rec, r)
+	page := decodeJSONAs[struct {
+		Backlogs []vault.BundleBacklog `json:"backlogs"`
+	}](t, rec)
+	if rec.Code != http.StatusOK || len(page.Backlogs) != 1 || len(page.Backlogs[0].Issues) != 1 || page.Backlogs[0].Project != "Gestor" {
+		t.Fatalf("guest page: %d %s", rec.Code, rec.Body)
+	}
+	if body := rec.Body.String(); strings.Contains(body, "Disco cheio") || strings.Contains(body, "created_by") || strings.Contains(body, "source") {
+		t.Fatalf("guest payload carries what it must not: %s", body)
+	}
+}

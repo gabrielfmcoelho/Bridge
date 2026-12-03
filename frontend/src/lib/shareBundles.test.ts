@@ -1,7 +1,10 @@
 // Run: node --test src/lib/shareBundles.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bundleStatus, deliveryState, fileSize, fingerprint, groupItems, lastActivity, recipientText, fileErrorKey, uploadPrecheck } from "./shareBundles.ts";
+import {
+  bundleStatus, deliveryState, fileSize, fingerprint, groupItems, lastActivity, recipientText, fileErrorKey, uploadPrecheck,
+  groupBacklog, issuesFilterSummary, itemInput, localDay, parseIssuesFilter,
+} from "./shareBundles.ts";
 
 const NOW = Date.parse("2026-10-05T12:00:00Z");
 const base = { revoked_at: null, deleted_at: null, expires_at: "2026-10-06T00:00:00Z", max_views: null, view_count: 0 };
@@ -83,4 +86,66 @@ test("uploadPrecheck refuses what the link would refuse", () => {
   assert.equal(uploadPrecheck({ name: "planilha.xlsm", size: 10 }, 100), "share.files.error.not_xlsx");
   assert.equal(uploadPrecheck({ name: "planilha.xlsx", size: 101 }, 100), "share.files.error.too_large");
   assert.equal(uploadPrecheck({ name: "planilha.xlsx", size: 101 }), "");
+});
+
+test("groupItems: a backlog is its own group, last, and reads through the label given", () => {
+  const items = [
+    { type: "issues" as const, ref_id: 7, label: "Imóveis PI", selector: '{"statuses":["todo"]}' },
+    { type: "api_doc" as const, ref_id: 2, label: "Servidores" },
+  ];
+  assert.deepEqual(groupItems(items), [
+    { group: "api", labels: ["Servidores"] },
+    { group: "backlog", labels: ["Imóveis PI"] },
+  ]);
+  assert.deepEqual(groupItems(items, (it) => `${it.label}!`).map((g) => g.labels), [["Servidores!"], ["Imóveis PI!"]]);
+});
+
+test("itemInput resends an item as it is: an API's selector, a backlog's filter", () => {
+  assert.deepEqual(itemInput({ type: "secret", ref_id: 9, label: "key" }), { type: "secret", ref_id: 9, ref_key: undefined });
+  assert.deepEqual(itemInput({ type: "wiki_doc", ref_id: 0, ref_key: "w-1", label: "Guia" }), { type: "wiki_doc", ref_id: undefined, ref_key: "w-1" });
+  assert.deepEqual(
+    itemInput({ type: "api_doc", ref_id: 2, label: "Servidores", selector: '{"mode":"tags","tags":["cadastro"]}' }),
+    { type: "api_doc", ref_id: 2, ref_key: undefined, selector: { mode: "tags", tags: ["cadastro"] } },
+  );
+  assert.deepEqual(
+    itemInput({ type: "issues", ref_id: 7, label: "Imóveis PI", selector: '{"statuses":["todo","done"],"assignees":true}' }),
+    { type: "issues", ref_id: 7, ref_key: undefined, issues: { statuses: ["todo", "done"], assignees: true } },
+  );
+  // The default filter is stored as "{}", and goes back as it is.
+  assert.deepEqual(itemInput({ type: "issues", ref_id: 7, label: "Imóveis PI", selector: "{}" }).issues, {});
+  assert.deepEqual(itemInput({ type: "issues", ref_id: 7, label: "Imóveis PI" }).issues, {});
+});
+
+test("groupBacklog: reading order, board order inside a group, empty groups left out", () => {
+  const issue = (id: number, status: string) => ({ id, status });
+  const groups = groupBacklog([issue(1, "backlog"), issue(2, "todo"), issue(3, "in_progress"), issue(4, "in_progress"), issue(5, "done")]);
+  assert.deepEqual(groups.map((g) => [g.status, g.issues.map((i) => i.id)]), [
+    ["in_progress", [3, 4]],
+    ["todo", [2]],
+    ["backlog", [1]],
+    ["done", [5]],
+  ]);
+  assert.deepEqual(groupBacklog([]), []);
+});
+
+test("parseIssuesFilter: no column named means every one but done", () => {
+  const all = { statuses: ["backlog", "todo", "in_progress", "review"], assignees: false };
+  assert.deepEqual(parseIssuesFilter(), all);
+  assert.deepEqual(parseIssuesFilter("{}"), all);
+  assert.deepEqual(parseIssuesFilter('{"statuses":[]}'), all);
+  assert.deepEqual(parseIssuesFilter("null"), all);
+  assert.deepEqual(parseIssuesFilter("not json"), all);
+  // Board order, whatever order was stored.
+  assert.deepEqual(parseIssuesFilter('{"statuses":["done","todo"],"assignees":true}'), { statuses: ["todo", "done"], assignees: true });
+});
+
+test("issuesFilterSummary names the columns and says when assignees go along", () => {
+  const labels = { todo: "A Fazer", in_progress: "Em Progresso" };
+  assert.equal(issuesFilterSummary({ statuses: ["todo", "in_progress"], assignees: false }, labels, "com responsáveis"), "A Fazer, Em Progresso");
+  assert.equal(issuesFilterSummary({ statuses: ["todo"], assignees: true }, labels, "com responsáveis"), "A Fazer · com responsáveis");
+});
+
+test("localDay keeps the day whatever the time zone", () => {
+  const d = localDay("2026-12-15");
+  assert.deepEqual([d.getFullYear(), d.getMonth(), d.getDate()], [2026, 11, 15]);
 });

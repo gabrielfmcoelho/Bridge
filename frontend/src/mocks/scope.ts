@@ -12,7 +12,7 @@
 // hits this wall (see the `@/lib/types` import below), so only this one
 // small closure is inlined rather than imported. If lib/entidades.ts's
 // version changes shape, mirror it here too.
-import type { Entidade, User, RequestAbilities, RequestStatus } from "@/lib/types";
+import type { Entidade, User, RequestAbilities, RequestStatus, Issue, IssuesSelector, BundleIssue } from "@/lib/types";
 
 export interface Actor {
   id: number;
@@ -49,6 +49,41 @@ export function visibleScope(entidades: Entidade[], actor: Actor): Set<number> {
 export function onResponsibleSide(entidades: Entidade[], actor: Actor, responsibleEntidadeId?: number | null): boolean {
   if (actor.role === "admin") return true;
   return actor.role === "editor" && responsibleEntidadeId != null && visibleScope(entidades, actor).has(responsibleEntidadeId);
+}
+
+// ── A project's backlog on a share link (mirrors internal/vault/share_backlog.go) ──
+
+const BOARD = ["backlog", "todo", "in_progress", "review", "done"];
+// Only what a person wrote: an allowlist, so an origin added later stays in.
+const BACKLOG_ORIGINS = ["manual", "canvas"];
+
+/** Are these all columns the board has? (the API answers 400 otherwise) */
+export const backlogStatusesValid = (statuses: string[] = []): boolean => statuses.every((s) => BOARD.includes(s));
+
+/** What a link with this filter shows of a project's board: the items a person
+ *  wrote, never archived, in the chosen columns (none chosen = all but done), in
+ *  board order — and of each item only what a guest may read. Assignee names
+ *  only when the filter asks for them. */
+export function sharedBacklog(
+  issues: Issue[],
+  users: Pick<User, "id" | "display_name">[],
+  projectId: number,
+  sel: IssuesSelector,
+): BundleIssue[] {
+  const columns = sel.statuses?.length ? sel.statuses : BOARD.slice(0, -1);
+  return issues
+    .filter((i) => i.project_id === projectId && !i.archived && BACKLOG_ORIGINS.includes(i.source) && columns.includes(i.status))
+    .sort((a, b) => BOARD.indexOf(a.status) - BOARD.indexOf(b.status) || a.position - b.position || a.id - b.id)
+    .map((i) => {
+      const names = (i.assignee_ids ?? []).flatMap((id) => users.find((u) => u.id === id)?.display_name ?? []).sort();
+      return {
+        id: i.id, title: i.title, description: i.description,
+        status: i.status as BundleIssue["status"], priority: i.priority as BundleIssue["priority"],
+        expected_end_date: i.expected_end_date || undefined, start_date: i.start_date || undefined, end_date: i.end_date || undefined,
+        updated_at: i.updated_at,
+        assignees: sel.assignees && names.length ? names : undefined,
+      };
+    });
 }
 
 // visible(request) =

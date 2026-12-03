@@ -29,7 +29,7 @@ and contacts. Access is scoped by a hierarchical org-unit tree called
 | Frontend build | `cd frontend && npm run build` |
 | Frontend dev | `cd frontend && npm run dev` |
 | Frontend dev, no Go backend | `cd frontend && npm run dev:mock` — sets `NEXT_PUBLIC_USE_MOCK_API=1`, which repoints `API_BASE` at the in-app mock (`src/app/mock/api/[...path]/route.ts` + `src/mocks/`). **Required for `/catalog` and `/requests`**: those routes have no Go backend yet, so plain `npm run dev` proxies them to Go and gets 404. `POST /mock/api/__user {role, entidade_slug}` switches persona, `POST /mock/api/__reset` re-seeds. |
-| Frontend unit tests | No runner is installed. Run each `*.test.ts` file individually with Node's built-in runner (Node 24 strips TS natively), e.g. `node --test src/lib/entidades.test.ts`. Files: `src/lib/{entidades,requests,aiDraft,offeringSchema,releases,shareBundles,breadcrumbs,constants,vulns,sshCustomOps,webDns,backupPreview,scanSections}.test.ts`, `src/mocks/scope.test.ts`, `src/app/{hosts,dns,services}/_components/{host,dns,service}Insights.test.ts`, `src/app/atlas/{apis,databases}/_components/{api,database}Insights.test.ts`, `src/app/_home/homeModel.test.ts`, `src/components/ai/chatModel.test.ts` (insight modules stay runtime-import free so Node can run them) |
+| Frontend unit tests | No runner is installed. Run each `*.test.ts` file individually with Node's built-in runner (Node 24 strips TS natively), e.g. `node --test src/lib/entidades.test.ts`. Files: `src/lib/{entidades,requests,aiDraft,offeringSchema,releases,shareBundles,markdown,breadcrumbs,constants,vulns,sshCustomOps,webDns,backupPreview,scanSections}.test.ts`, `src/mocks/scope.test.ts`, `src/app/{hosts,dns,services}/_components/{host,dns,service}Insights.test.ts`, `src/app/atlas/{apis,databases}/_components/{api,database}Insights.test.ts`, `src/app/_home/homeModel.test.ts`, `src/components/ai/chatModel.test.ts` (insight modules stay runtime-import free so Node can run them) |
 
 ## Architecture
 
@@ -93,7 +93,7 @@ are `(asset_type, asset_id, entidade_id, relation)` with
 Postgres only (`internal/database/dialect.go`); `SSHCM_DB_DSN` is required.
 Migrations are Go string literals appended to the `migrationsPostgres` slice
 in `internal/database/migrations_postgres.go`, one `// Version N` comment
-per element, currently at **v137**. Use idempotent idioms:
+per element, currently at **v138**. Use idempotent idioms:
 `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`,
 `INSERT ... ON CONFLICT DO NOTHING`.
 A test about one migration must find it **by its content**, never as "the last
@@ -511,6 +511,33 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   file is marked `processed` (the hourly `ShareLinkJanitor`, `WithFiles`), with
   the bucket rule `bridge-share-submissions` (61 days, set when such a link is
   created) behind it.
+- A project's backlog on a share link (v138, `internal/vault/share_backlog.go`):
+  item type `issues` (ref_id = the project; filter as JSON in the item's
+  `selector`: board columns, empty = all but `done`, and whether assignee
+  names go along). Read **live** at every opening, like the rest of a link.
+  What leaves Bridge is the board's planning work and nothing else of an
+  item: only items whose **parent is the project** (`entity_type = 'project'`
+  — not every row naming it in `project_id`, which is a link an item on a
+  service or an org unit can carry), only `issues.source` in the allowlist
+  `backlogOrigins` (`manual`, `canvas` — never alerts, vulnerability findings
+  or an origin added later), not archived, and only the columns `backlog()`
+  selects (title, markdown description, status, priority, dates; assignee
+  **display names** only on request, never a login) — an item's links to
+  hosts, DNS, services and alerts, its creator and `source_ref` are never
+  read there. Items come out in reading order (in progress first), so the
+  500-item cap cuts ideas, not work in hand. One backlog per project per
+  link; a backlog item resent without its filter keeps the stored one
+  (`keepIssuesFilters`). Because a board can go out, where an item sits and
+  where it came from are the **server's** word in the issue handlers: a
+  create or a move needs `CanSee` on the project and on the new parent, and
+  `source` is fixed at creation (`settleIssueEdit`; a blank one becomes
+  `manual` on a person's edit, and both create routes default to `manual`).
+  Whoever sees the project may share its board (`store.VisibleExpr`, the
+  board's own rule — unlike received files).
+  The owner's preview (`GET /api/projects/{id}/share-backlog`) runs the same
+  `backlog()` the guest read does: one rule, no drift. The description is
+  shown to outsiders as written, and an edit on the board shows on the next
+  opening: nothing internal belongs in it.
 - Public share routes (`GET /api/share-bundle/{token}` and the three under it):
   the passphrase travels percent-encoded in `X-Share-Passphrase`, never in the
   URL; `scrubPath` redacts the token in every log line; `openBundle` is the one

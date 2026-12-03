@@ -17,11 +17,13 @@ import type {
   Host, Service, DNSRecord, Project, ApiCatalog, ExternalTool, Database, OSUpdateRun, OSUpdateResult, ReleaseReport, RiskWarning, WebRoute,
   VulnFinding, DependencyDetail, DependencyGroup,
   ShareBundleView, ShareBundleAccessEntry, ShareFile, ShareSubmission, SubmissionReceipt, SubmissionStatus,
+  ShareItemInput, IssuesSelector, BundleBacklog,
 } from "@/lib/types";
 import {
   db, resetDB, currentUser, switchUser, requestVisible, abilitiesForRequest,
-  hydrateRequest, paginate, projectResponsible,
+  hydrateRequest, paginate, projectResponsible, projectVisible,
 } from "@/mocks/db";
+import { sharedBacklog, backlogStatusesValid } from "@/mocks/scope";
 
 export const dynamic = "force-dynamic";
 
@@ -255,6 +257,26 @@ const sha256Hex = async (f: File) =>
 
 function logShare(bundle_id: number, action: ShareBundleAccessEntry["action"], detail: string, who: { actor_name?: string; remote_ip?: string; used_passphrase?: boolean }) {
   db.shareAccessLog.push({ bundle_id, accessed_at: new Date().toISOString(), remote_ip: who.remote_ip ?? "", user_agent: "", used_passphrase: !!who.used_passphrase, action, detail, actor_name: who.actor_name });
+}
+
+// ── A project's backlog on a share link ─────────────────────────────────
+const BAD_STATUSES = "statuses must be backlog, todo, in_progress, review or done";
+
+/** A project's board as a link with this filter shows it; null when the project is gone.
+ *  ponytail: no 500-item cap here (truncated is never set) — the seeded board has nine. */
+function backlogOf(projectId: number, sel: IssuesSelector): BundleBacklog | null {
+  const project = db.projects.find((x) => x.id === projectId);
+  return project ? { project: project.name, issues: sharedBacklog(db.issues, db.users, projectId, sel) } : null;
+}
+
+/** An "issues" item as a link stores it — the project's name as its label, the
+ *  filter as its selector — or the refusal: 404 for a project the persona
+ *  can't see, 400 for a column the board doesn't have. */
+function backlogItem(i: ShareItemInput): MockBundle["items"][number] | Response {
+  const project = db.projects.find((x) => x.id === i.ref_id);
+  if (!project || !projectVisible(project.id)) return notFound("share bundle item not found");
+  if (!backlogStatusesValid(i.issues?.statuses)) return json({ error: BAD_STATUSES }, 400);
+  return { type: "issues", ref_id: project.id, label: project.name, selector: JSON.stringify(i.issues ?? {}) };
 }
 
 // Wrong passphrases per bundle: the tenth locks the link for 15 minutes (429).
@@ -551,10 +573,10 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
   // ── Contacts + share bundles (the /shares page) ─────────────────────
   // Mirrors internal/vault/bundle.go: admins see and act on every bundle, the
   // rest only on their own (others 404); reveal/revoke-all are admin-only.
-  // ponytail: create resolves file items only (other types keep their id as
-  // the label) — enough for the project's "Novo envio"; the other share forms
-  // talk to the real backend. Edit (details, items, validity) is mocked so
-  // /shares can be exercised.
+  // ponytail: create resolves file and backlog items only (other types keep
+  // their id as the label) — enough for the project's "Novo envio" and
+  // "Compartilhar backlog"; the other share forms talk to the real backend.
+  // Edit (details, items, validity) is mocked so /shares can be exercised.
   if (method === "GET" && p === "contacts") return json(paginate(db.contacts, qs.get("page"), qs.get("per_page")));
   // Public routes of the /share/{token} guest page. The passphrase rides
   // percent-encoded in X-Share-Passphrase, never in the URL.
@@ -613,7 +635,8 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
     }
     if (method !== "GET" || segs.length !== 2) return notFound("share bundle not found");
     // The redeem itself. ponytail: resolves secret items (each as a Keycloak
-    // API key with its scopes) and files; api docs and wiki stay empty here.
+    // API key with its scopes), files and backlogs (read now, like the real
+    // one); api docs and wiki stay empty here.
     const secrets = b.items.filter((it) => it.type === "secret").map((it) => ({
       name: it.label,
       type: "api_key",
@@ -635,6 +658,7 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
     return json({
       title: b.title, description: b.description, secrets, api_docs: [], wiki: [],
       files: files.map((f) => ({ id: f.id, name: f.filename, size_bytes: f.size_bytes })),
+      backlogs: b.items.filter((it) => it.type === "issues").flatMap((it) => backlogOf(it.ref_id, JSON.parse(it.selector || "{}")) ?? []),
       accepts_uploads: b.accepts_uploads, upload_max_files: b.upload_max_files || undefined, upload_max_bytes: b.upload_max_bytes || undefined,
     });
   }
@@ -673,6 +697,19 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
       return new Response(null, { status: 204 });
     }
   }
+  // The owner's preview of a project's backlog: what a link with this filter
+  // shows a guest right now. Any role that sees the project (404 otherwise).
+  if (method === "GET" && segs[0] === "projects" && segs.length === 3 && segs[2] === "share-backlog") {
+    const projectId = Number(segs[1]);
+    const sel: IssuesSelector = { statuses: (qs.get("statuses") ?? "").split(",").filter(Boolean), assignees: ["true", "1"].includes(qs.get("assignees") ?? "") };
+    if (!backlogStatusesValid(sel.statuses)) return json({ error: BAD_STATUSES }, 400);
+    const backlog = projectVisible(projectId) ? backlogOf(projectId, sel) : null;
+    return backlog ? json(backlog) : notFound("project not found");
+  }
+  // The project's board itself (its Acompanhamento tab). ponytail: read-only — the board's writes are not mocked.
+  if (method === "GET" && segs[0] === "projects" && segs.length === 3 && segs[2] === "issues") {
+    return json(paginate(db.issues.filter((i) => i.project_id === Number(segs[1])), qs.get("page"), qs.get("per_page")));
+  }
   // Every link tied to the project, whoever created it — for its responsible side only.
   if (method === "GET" && segs[0] === "projects" && segs.length === 3 && segs[2] === "share-bundles") {
     const projectId = Number(segs[1]);
@@ -688,12 +725,21 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
       const body = await readJSON<{
         title?: string; description?: string; ttl_seconds?: number; passphrase?: string; recipient_contact_id?: number | null; recipient_label?: string;
         accepts_uploads?: boolean; upload_max_files?: number; upload_max_bytes?: number; project_id?: number;
-        items?: { type: MockBundle["items"][number]["type"]; ref_id?: number; ref_key?: string }[];
+        items?: ShareItemInput[];
       }>(request);
       const items = body.items ?? [];
       if (!items.length && !body.accepts_uploads) return json({ error: "a share bundle must contain at least one item" }, 400);
       if (body.accepts_uploads && actor.role === "viewer") return json({ error: "forbidden" }, 403);
       if (body.project_id != null && !projectResponsible(body.project_id)) return notFound("project not found");
+      const stored: MockBundle["items"] = [];
+      for (const i of items) {
+        const item = i.type === "issues" ? backlogItem(i) : {
+          type: i.type, ref_id: i.ref_id ?? 0, ref_key: i.ref_key,
+          label: (i.type === "file" && db.shareFiles.find((f) => f.id === i.ref_id)?.filename) || i.ref_key || `#${i.ref_id}`,
+        };
+        if (item instanceof Response) return item;
+        stored.push(item);
+      }
       // A link that accepts files always has a passphrase: generated when none
       // is sent, and answered this once (four groups of four, like the real one).
       const generated = body.accepts_uploads && !body.passphrase ? "k7mq-x2wd-9rtn-b4hp" : "";
@@ -708,10 +754,7 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
         recipient_contact_id: contact?.id ?? null, recipient_name: contact?.name ?? "", recipient_label: body.recipient_label?.trim() ?? "",
         accepts_uploads: !!body.accepts_uploads, upload_max_files: body.accepts_uploads ? body.upload_max_files || 10 : 0,
         upload_max_bytes: body.accepts_uploads ? body.upload_max_bytes || 5 << 20 : 0, project_id: body.project_id, submission_count: 0,
-        items: items.map((i) => ({
-          type: i.type, ref_id: i.ref_id ?? 0, ref_key: i.ref_key,
-          label: (i.type === "file" && db.shareFiles.find((f) => f.id === i.ref_id)?.filename) || i.ref_key || `#${i.ref_id}`,
-        })),
+        items: stored,
         token: `mock-token-${id}`, passphrase: passphrase || undefined,
       };
       db.shareBundles.push(row);
@@ -792,13 +835,21 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
       return json(bundleView(b));
     }
     if (method === "PUT" && segs[2] === "items") {
-      const body = await readJSON<{ items?: { type: string; ref_id?: number; ref_key?: string; selector?: unknown }[] }>(request);
+      const body = await readJSON<{ items?: ShareItemInput[] }>(request);
       if (!body.items?.length && !b.accepts_uploads) return json({ error: "a share bundle must contain at least one item" }, 400);
       const old = new Map(b.items.map((i) => [`${i.type}:${i.ref_id}:${i.ref_key ?? ""}`, i]));
-      b.items = (body.items ?? []).map((i) => old.get(`${i.type}:${i.ref_id ?? 0}:${i.ref_key ?? ""}`) ?? {
-        type: i.type as (typeof b.items)[number]["type"], ref_id: i.ref_id ?? 0, ref_key: i.ref_key, label: i.ref_key ?? `#${i.ref_id}`,
-        selector: i.selector ? JSON.stringify(i.selector) : undefined,
-      });
+      const next: MockBundle["items"] = [];
+      for (const i of body.items ?? []) {
+        // A backlog is always rebuilt: the request carries its filter, which may have changed.
+        const item = i.type === "issues" ? backlogItem(i) : old.get(`${i.type}:${i.ref_id ?? 0}:${i.ref_key ?? ""}`) ?? {
+          type: i.type, ref_id: i.ref_id ?? 0, ref_key: i.ref_key, label: i.ref_key ?? `#${i.ref_id}`,
+          selector: i.selector ? JSON.stringify(i.selector) : undefined,
+        };
+        // Nothing is stored unless every item was accepted.
+        if (item instanceof Response) return item;
+        next.push(item);
+      }
+      b.items = next;
       return json(bundleView(b));
     }
     if (method === "DELETE" && segs.length === 2) {

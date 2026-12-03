@@ -8,7 +8,8 @@ import Input from "@/components/ui/Input";
 import FormError from "@/components/ui/FormError";
 import { shareBundlesAPI, secretsAPI, outlineAPI, type OutlineDocumentNode } from "@/lib/api";
 import { useLocale } from "@/contexts/LocaleContext";
-import type { ApiCatalog } from "@/lib/types";
+import type { ApiCatalog, ShareItemInput } from "@/lib/types";
+import { itemInput } from "@/lib/shareBundles";
 import RecipientField, { EMPTY_RECIPIENT, recipientPayload } from "@/components/share/RecipientField";
 import { ShareLinkCreated, type SendTarget } from "@/components/share/ShareSendModal";
 
@@ -157,6 +158,9 @@ export default function ShareBundleModal({
   // When set, the top form is editing an existing link's items in place (same
   // URL) rather than creating a new one; `notice` shows a transient confirmation.
   const [editingId, setEditingId] = useState<number | null>(null);
+  // What the edited link carries that this picker doesn't show (other APIs, files,
+  // a project's backlog): resent as it is, or saving would take it off the link.
+  const [keptItems, setKeptItems] = useState<ShareItemInput[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
 
   const ops = useMemo(() => api.operations || [], [api.operations]);
@@ -285,6 +289,7 @@ export default function ShareBundleModal({
     setSelWikiCols(cols);
     setSelWikiDocs(docs);
     setTitle(link.title || api.name);
+    setKeptItems(link.items.filter((it) => it.type === "file" || it.type === "issues" || (it.type === "api_doc" && it.ref_id !== api.id)).map(itemInput));
     setEditingId(link.id);
   }
 
@@ -330,7 +335,7 @@ export default function ShareBundleModal({
       // Edit mode: replace the existing link's items in place (same URL). ttl/
       // passphrase/reuse don't apply — only the item set changes.
       if (editingId != null) {
-        await shareBundlesAPI.updateItems(editingId, items);
+        await shareBundlesAPI.updateItems(editingId, [...items, ...keptItems]);
         qc.invalidateQueries({ queryKey: linksKey });
         setNotice(t("atlas.apis.itemsUpdated"));
         setEditingId(null);

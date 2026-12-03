@@ -1619,12 +1619,7 @@ export const shareBundlesAPI = {
     /** Ties the link to a project on whose responsible side the caller is (404 otherwise). */
     project_id?: number;
     /** May be empty when accepts_uploads is true. */
-    items: {
-      type: import("./types").ShareBundleItemView["type"];
-      ref_id?: number; // wiki items omit this (server defaults to 0); a "file" item: the ShareFile id
-      ref_key?: string; // string UUID for wiki items
-      selector?: { mode: string; op_keys?: string[]; tags?: string[] };
-    }[];
+    items: import("./types").ShareItemInput[];
   }) =>
     api.post<{
       id: number;
@@ -1680,16 +1675,16 @@ export const shareBundlesAPI = {
     body: { title?: string; description?: string; recipient_contact_id?: number; recipient_label?: string; passphrase?: string },
   ) => api.put<import("./types").ShareBundleView>(`/api/share-bundles/${id}/details`, body),
   // Replace a live bundle's items IN PLACE, keeping the same token/URL — used to
-  // add/remove secrets, API docs, or wiki content on an already-shared link.
-  updateItems: (
-    id: number,
-    items: {
-      type: import("./types").ShareBundleItemView["type"];
-      ref_id?: number;
-      ref_key?: string;
-      selector?: { mode: string; op_keys?: string[]; tags?: string[] };
-    }[],
-  ) => api.put<import("./types").ShareBundleView>(`/api/share-bundles/${id}/items`, { items }),
+  // add/remove secrets, API docs, wiki content or a backlog on an already-shared
+  // link. The whole set goes: resend what stays through itemInput (lib/shareBundles).
+  updateItems: (id: number, items: import("./types").ShareItemInput[]) =>
+    api.put<import("./types").ShareBundleView>(`/api/share-bundles/${id}/items`, { items }),
+  // What a link carrying this project's backlog with this filter shows a guest
+  // right now. Anyone who sees the project (404 otherwise); 400: unknown status.
+  previewBacklog: (projectId: number, filter: { statuses: string[]; assignees: boolean }) =>
+    api.get<import("./types").BundleBacklog>(
+      `/api/projects/${projectId}/share-backlog?${new URLSearchParams({ statuses: filter.statuses.join(","), assignees: String(filter.assignees) })}`,
+    ),
   // Rebuild a link under a token you already hold (revives a URL whose row was
   // hard-deleted). 409 if a live bundle still owns the token (renew it instead).
   reissue: (body: {

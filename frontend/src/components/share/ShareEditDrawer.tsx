@@ -19,12 +19,13 @@ import Icon from "@/components/ui/Icon";
 import RecipientField, { type Recipient } from "@/components/share/RecipientField";
 import { WikiPickerNodes } from "@/components/atlas/apis/ShareBundleModal";
 import { ICON_PATHS } from "@/lib/icon-paths";
-import { itemGroup } from "@/lib/shareBundles";
+import { itemGroup, itemInput } from "@/lib/shareBundles";
+import { useIssuesFilterText } from "@/components/share/useIssuesFilterText";
+import type { ShareItemInput } from "@/lib/types";
 
 type ItemType = ShareBundleView["items"][number]["type"];
-type Selector = { mode: string; op_keys?: string[]; tags?: string[] };
-/** One item as the edit holds it; label is for display only. */
-type Item = { type: ItemType; ref_id?: number; ref_key?: string; selector?: Selector; label: string };
+/** One item as the edit holds it (an API with its selector, a backlog with its filter); label is for display only. */
+type Item = ShareItemInput & { label: string };
 
 const itemKey = (i: Item) => `${i.type}:${i.ref_id ?? 0}:${i.ref_key ?? ""}`;
 
@@ -55,15 +56,8 @@ function EditForm({ bundle, onClose }: { bundle: ShareBundleView; onClose: () =>
   const [passphrase, setPassphrase] = useState("");
   const [expiry, setExpiry] = useState("keep"); // "keep" | "never" | "<days>"
   const [maxViews, setMaxViews] = useState(bundle.max_views != null ? String(bundle.max_views) : "");
-  const [items, setItems] = useState<Item[]>(() =>
-    bundle.items.map((i) => ({
-      type: i.type,
-      ref_id: i.ref_id || undefined,
-      ref_key: i.ref_key || undefined,
-      selector: i.selector ? (JSON.parse(i.selector) as Selector) : undefined,
-      label: i.label,
-    })),
-  );
+  const [items, setItems] = useState<Item[]>(() => bundle.items.map((i) => ({ ...itemInput(i), label: i.label })));
+  const filterText = useIssuesFilterText();
   const [addSecret, setAddSecret] = useState("");
   const [addApi, setAddApi] = useState("");
   const [error, setError] = useState("");
@@ -134,7 +128,7 @@ function EditForm({ bundle, onClose }: { bundle: ShareBundleView; onClose: () =>
       if (itemsChanged) {
         await shareBundlesAPI.updateItems(
           bundle.id,
-          items.map((i) => ({ type: i.type, ref_id: i.ref_id, ref_key: i.ref_key, selector: i.selector })),
+          items.map((i) => ({ type: i.type, ref_id: i.ref_id, ref_key: i.ref_key, selector: i.selector, issues: i.issues })),
         );
       }
       if (ttl !== undefined) await shareBundlesAPI.renew(bundle.id, { ttl_seconds: ttl, ...(viewsChanged ? { max_views: mv } : {}) });
@@ -224,6 +218,9 @@ function EditForm({ bundle, onClose }: { bundle: ShareBundleView; onClose: () =>
                   {i.type === "api_doc" && i.selector && i.selector.mode !== "all" && (
                     <span className="text-2xs text-[var(--text-faint)] shrink-0">{t("shares.edit.partialApi")}</span>
                   )}
+                  {i.type === "issues" && (
+                    <span className="text-2xs text-[var(--text-muted)] truncate">{filterText(JSON.stringify(i.issues))}</span>
+                  )}
                   <button
                     type="button"
                     onClick={() => remove(i)}
@@ -281,6 +278,7 @@ function EditForm({ bundle, onClose }: { bundle: ShareBundleView; onClose: () =>
               </div>
             </div>
             <p className="text-xs text-[var(--text-muted)]">{t("shares.edit.apiWhole")}</p>
+            <p className="text-xs text-[var(--text-muted)]">{t("shares.edit.backlogHint")}</p>
 
             {wikiSections.length > 0 && (
               <div>

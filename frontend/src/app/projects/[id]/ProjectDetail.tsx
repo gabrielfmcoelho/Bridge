@@ -19,6 +19,8 @@ import DetailSplit from "@/components/detail/DetailSplit";
 import TopologyPane from "@/components/detail/TopologyPane";
 import RelationsCard, { hostsGroup, dnsGroup, servicesGroup } from "@/components/detail/RelationsCard";
 import IssuesBoard from "@/components/issues/IssuesBoard";
+import ShareBacklogDrawer from "@/components/share/ShareBacklogDrawer";
+import Icon from "@/components/ui/Icon";
 import { useFlag } from "@/contexts/FlagContext";
 import ProjectForm from "../ProjectForm";
 import ProjectProfile from "./_components/ProjectProfile";
@@ -60,6 +62,7 @@ export default function ProjectDetail({ id }: { id: number }) {
     if (tabParam) router.replace(`/projects/${id}`, { scroll: false });
   };
   const [showEditDrawer, setShowEditDrawer] = useState(false);
+  const [sharingBacklog, setSharingBacklog] = useState(false);
   const [formSubHeader, setFormSubHeader] = useState<ReactNode>(null);
   const [formFooter, setFormFooter] = useState<React.ReactNode>(null);
 
@@ -184,7 +187,13 @@ export default function ProjectDetail({ id }: { id: number }) {
               );
             })()}
             {activeTab === "issues" && (
-              <IssuesBoard entityType="project" entityId={id} canEdit={canEdit} fetcher={fetchIssues} />
+              <IssuesBoard entityType="project" entityId={id} canEdit={canEdit} fetcher={fetchIssues} controls={
+                // Anyone who sees the board may put it on a share link.
+                <Button variant="ghost" size="sm" aria-label={t("shares.backlog.share")} onClick={() => setSharingBacklog(true)}>
+                  <Icon path={ICON_PATHS.share} className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{t("shares.backlog.share")}</span>
+                </Button>
+              } />
             )}
             {activeTab === "vulns" && <EntityVulnsTab entityType="project" entityId={id} />}
             {activeTab === "releases" && <ProjectReleases projectId={id} canEdit={canEdit} canDelete={isAdmin} />}
@@ -235,6 +244,8 @@ export default function ProjectDetail({ id }: { id: number }) {
               }}
             />
           </Drawer>
+
+          {sharingBacklog && <ShareBacklogDrawer projectId={id} projectName={data.project.name} onClose={() => setSharingBacklog(false)} />}
         </div>
       ) : (
         <EmptyState icon="folder" title={t("project.notFound")} description={t("dns.notFoundDesc")}

@@ -86,6 +86,12 @@ func (h *issueHandlers) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The project in the path is the board the item lands on: the caller
+	// must see it, whatever parent the body names.
+	if ok, err := store.CanSee(r.Context(), h.db.SQL, store.AssetProject, projectID); err != nil || !ok {
+		jsonError(w, http.StatusNotFound, "parent not found")
+		return
+	}
 	req.ProjectID = &projectID
 	req.CreatedBy = user.ID
 	if req.Status == "" {
@@ -93,6 +99,9 @@ func (h *issueHandlers) handleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Priority == "" {
 		req.Priority = "medium"
+	}
+	if req.Source == "" {
+		req.Source = "manual" // like POST /api/issues: a blank origin is nobody's
 	}
 	// Same defaulting CreateIssue applies, done here so the parent check
 	// sees the resolved (entity_type, entity_id).
@@ -150,6 +159,9 @@ func (h *issueHandlers) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	req.ID = issueID
 	req.ProjectID = existing.ProjectID
 	req.CreatedBy = existing.CreatedBy
+	if !settleIssueEdit(w, r, h.db.SQL, existing, &req) {
+		return
+	}
 	if req.Status == "" {
 		req.Status = existing.Status
 	}

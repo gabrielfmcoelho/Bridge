@@ -79,6 +79,9 @@ type BundleItemInput struct {
 	RefID    int64                `json:"ref_id"`
 	RefKey   string               `json:"ref_key,omitempty"`
 	Selector *apicatalog.Selector `json:"selector,omitempty"`
+	// Issues is the filter of an "issues" item (a project's backlog): which
+	// board columns, and whether assignee names go along. nil = the defaults.
+	Issues *IssuesSelector `json:"issues,omitempty"`
 }
 
 // CreateBundleOpts mirrors CreateShareLinkOpts.
@@ -125,7 +128,7 @@ type BundleItemView struct {
 	RefID    int64   `json:"ref_id"`
 	RefKey   string  `json:"ref_key,omitempty"` // string UUID for wiki items
 	Label    string  `json:"label"`
-	Selector *string `json:"selector,omitempty"` // raw JSON for api_doc
+	Selector *string `json:"selector,omitempty"` // raw JSON: an api_doc's selector, an issues item's filter
 }
 
 // BundleView is the owner-facing metadata projection (never the raw token).
@@ -247,6 +250,7 @@ type BundlePayload struct {
 	APIDocs     []BundleAPIDocItem `json:"api_docs"`
 	Wiki        []BundleWikiItem   `json:"wiki"`
 	Files       []BundleFileItem   `json:"files"`
+	Backlogs    []BundleBacklog    `json:"backlogs"`
 	// AcceptsUploads: the guest may send .xlsx files back, within the caps.
 	AcceptsUploads bool  `json:"accepts_uploads"`
 	UploadMaxFiles int   `json:"upload_max_files,omitempty"`
@@ -498,6 +502,7 @@ func (r *SecretRepo) validateBundleItems(ctx context.Context, actor ActorContext
 		return nil, ErrBundleEmpty
 	}
 	itemViews := make([]BundleItemView, 0, len(items))
+	backlogOf := map[int64]bool{} // one backlog per project: two would leave the link's filter ambiguous
 	for _, it := range items {
 		switch it.Type {
 		case BundleItemSecret:
@@ -554,6 +559,29 @@ func (r *SecretRepo) validateBundleItems(ctx context.Context, actor ActorContext
 				return nil, err
 			}
 			itemViews = append(itemViews, BundleItemView{Type: it.Type, RefID: it.RefID, Label: f.Filename})
+		case BundleItemIssues:
+			// Whoever sees the project's board may put it in a link; the filter
+			// must name columns the board has.
+			sel := IssuesSelector{}
+			if it.Issues != nil {
+				sel = *it.Issues
+			}
+			if _, err := sel.columns(); err != nil {
+				return nil, err
+			}
+			if backlogOf[it.RefID] {
+				return nil, ErrBundleInvalidItem
+			}
+			backlogOf[it.RefID] = true
+			name, err := r.projectForBacklog(ctx, it.RefID)
+			if errors.Is(err, ErrBundleProjectNotFound) {
+				return nil, ErrBundleItemNotFound
+			}
+			if err != nil {
+				return nil, err
+			}
+			raw := issuesSelectorJSON(it.Issues)
+			itemViews = append(itemViews, BundleItemView{Type: it.Type, RefID: it.RefID, Label: name, Selector: &raw})
 		default:
 			return nil, ErrBundleInvalidItem
 		}
@@ -572,6 +600,9 @@ func insertBundleItems(ctx context.Context, tx *sql.Tx, bundleID int64, items []
 				return err
 			}
 			selector = string(b)
+		}
+		if it.Type == BundleItemIssues {
+			selector = issuesSelectorJSON(it.Issues)
 		}
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO share_bundle_items (bundle_id, item_type, ref_id, ref_key, selector, sort_order)
@@ -599,6 +630,9 @@ func (r *SecretRepo) UpdateBundleItems(ctx context.Context, actor ActorContext, 
 	var acceptsUploads bool
 	if err := r.db.QueryRowContext(ctx,
 		`SELECT accepts_uploads FROM share_bundles WHERE id = ?`, bundleID).Scan(&acceptsUploads); err != nil {
+		return nil, err
+	}
+	if err := r.keepIssuesFilters(ctx, bundleID, items); err != nil {
 		return nil, err
 	}
 	if _, err := r.validateBundleItems(ctx, actor, items, acceptsUploads); err != nil {
@@ -739,7 +773,7 @@ func (r *SecretRepo) RedeemBundle(ctx context.Context, token, passphrase string,
 		return nil, err
 	}
 
-	payload := &BundlePayload{Title: title, Description: description, Secrets: []BundleSecretItem{}, APIDocs: []BundleAPIDocItem{}, Wiki: []BundleWikiItem{}, Files: []BundleFileItem{}}
+	payload := &BundlePayload{Title: title, Description: description, Secrets: []BundleSecretItem{}, APIDocs: []BundleAPIDocItem{}, Wiki: []BundleWikiItem{}, Files: []BundleFileItem{}, Backlogs: []BundleBacklog{}}
 	if g.acceptsUploads {
 		payload.AcceptsUploads, payload.UploadMaxFiles, payload.UploadMaxBytes = true, g.maxFiles, g.maxBytes
 	}
@@ -819,6 +853,16 @@ func (r *SecretRepo) RedeemBundle(ctx context.Context, token, passphrase string,
 			}
 			f.ID = it.id
 			payload.Files = append(payload.Files, f)
+		case BundleItemIssues:
+			var sel IssuesSelector
+			if it.selector != "" {
+				_ = json.Unmarshal([]byte(it.selector), &sel)
+			}
+			b, err := r.backlog(ctx, it.refID, sel)
+			if err != nil || b == nil {
+				continue // project gone — skip gracefully
+			}
+			payload.Backlogs = append(payload.Backlogs, *b)
 		}
 	}
 
@@ -1215,7 +1259,7 @@ func (r *SecretRepo) UpdateBundleDetails(ctx context.Context, actor ActorContext
 }
 
 func (r *SecretRepo) labelItems(ctx context.Context, items []bundleItemRow) []BundleItemView {
-	var secretIDs, apiIDs, fileIDs []int64
+	var secretIDs, apiIDs, fileIDs, projectIDs []int64
 	var wikiItems []bundleItemRow
 	for _, it := range items {
 		switch it.itemType {
@@ -1227,6 +1271,8 @@ func (r *SecretRepo) labelItems(ctx context.Context, items []bundleItemRow) []Bu
 			wikiItems = append(wikiItems, it)
 		case BundleItemFile:
 			fileIDs = append(fileIDs, it.refID)
+		case BundleItemIssues:
+			projectIDs = append(projectIDs, it.refID)
 		}
 	}
 	// A lookup that fails leaves its items on the "(deleted)" label, as before.
@@ -1234,6 +1280,7 @@ func (r *SecretRepo) labelItems(ctx context.Context, items []bundleItemRow) []Bu
 	apiNames, _ := store.NewAPICatalogRepo(r.db).NamesByID(ctx, apiIDs)
 	wikiNames := r.wikiTitles(ctx, wikiItems)
 	fileNames, _ := r.fileNames(ctx, fileIDs)
+	projectNames, _ := r.projectNames(ctx, projectIDs)
 
 	views := make([]BundleItemView, 0, len(items))
 	for _, it := range items {
@@ -1253,6 +1300,12 @@ func (r *SecretRepo) labelItems(ctx context.Context, items []bundleItemRow) []Bu
 			name, ok = wikiNames[wikiTitleKey(it)]
 		case BundleItemFile:
 			name, ok = fileNames[it.refID]
+		case BundleItemIssues:
+			name, ok = projectNames[it.refID]
+			if it.selector != "" {
+				s := it.selector
+				bv.Selector = &s
+			}
 		}
 		if ok {
 			bv.Label = name

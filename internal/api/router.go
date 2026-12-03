@@ -108,6 +108,7 @@ func NewRouter(db *database.DB, configPath string) http.Handler {
 	rr.auth("DELETE /api/share-bundles/{id}", bundleH.handleRevoke)
 	rr.auth("POST /api/share-bundles/{id}/send", bundleH.handleSend)
 	rr.auth("GET /api/share-bundles/{id}/access-log", bundleH.handleAccessLog)
+	rr.auth("GET /api/projects/{id}/share-backlog", bundleH.handleBacklogPreview)
 	// One meter for every public share route: a caller's budget is per address
 	// and per link, whichever route it hits.
 	shareMeter := auth.NewKeyMeter()

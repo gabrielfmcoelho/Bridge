@@ -20,10 +20,11 @@ import ShareEditDrawer from "@/components/share/ShareEditDrawer";
 import ShareSendModal, { shareOrigin } from "@/components/share/ShareSendModal";
 import SubmissionsPanel from "@/components/share/SubmissionsPanel";
 import { useShareLinkActions } from "@/components/share/useShareLinkActions";
+import { useIssuesFilterText } from "@/components/share/useIssuesFilterText";
 import { ApiError, shareBundlesAPI } from "@/lib/api";
 import { ICON_PATHS } from "@/lib/icon-paths";
 import { BUNDLE_STATUSES, ITEM_GROUPS, bundleStatus, groupItems, recipientText, type BundleStatus, type ItemGroup } from "@/lib/shareBundles";
-import type { ShareBundleReveal, ShareBundleView } from "@/lib/types";
+import type { ShareBundleItemView, ShareBundleReveal, ShareBundleView } from "@/lib/types";
 import { useLocale } from "@/contexts/LocaleContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useConfirm } from "@/contexts/ConfirmContext";
@@ -95,6 +96,9 @@ export default function SharesPage() {
   }
 
   const groupLabel = (g: ItemGroup) => t(`shares.group.${g}`);
+  // A backlog reads "Backlog: <project> (<its columns>)".
+  const filterText = useIssuesFilterText();
+  const itemText = (it: ShareBundleItemView) => (it.type === "issues" ? `${it.label} (${filterText(it.selector)})` : it.label);
 
   return (
     <PageShell>
@@ -165,7 +169,7 @@ export default function SharesPage() {
                       </td>
                       <td className={tableClasses.td}>{recipientText(b) || <span className="text-[var(--text-faint)]">—</span>}</td>
                       <td className={`${tableClasses.td} text-xs`}>
-                        {groupItems(b.items).map((g) => (
+                        {groupItems(b.items, itemText).map((g) => (
                           <div key={g.group}>
                             <span className="text-[var(--text-muted)]">{groupLabel(g.group)}:</span>{" "}
                             <span className="text-[var(--text-secondary)]">{g.labels.join(", ")}</span>

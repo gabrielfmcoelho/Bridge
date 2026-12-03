@@ -821,11 +821,26 @@ export interface ApiDocSelector {
 // --- Share bundles (Phase D–E) ---
 
 export interface ShareBundleItemView {
-  type: "secret" | "api_doc" | "wiki_doc" | "wiki_collection" | "file";
-  ref_id: number; // a "file" item: the ShareFile id
+  type: "secret" | "api_doc" | "wiki_doc" | "wiki_collection" | "file" | "issues";
+  ref_id: number; // a "file" item: the ShareFile id; an "issues" item: the project
   ref_key?: string; // string UUID for wiki items (ref_id is 0)
-  label: string;
-  selector?: string; // raw JSON selector for api_doc items
+  label: string; // an "issues" item: the project's name
+  selector?: string; // raw JSON: an api_doc's selector, an "issues" item's filter (IssuesSelector)
+}
+
+/** An "issues" item's filter: the board columns that go in the link (none = every one but done) and whether assignee names go along. */
+export interface IssuesSelector {
+  statuses?: string[];
+  assignees?: boolean;
+}
+
+/** One item of a link as the create and replace-items requests take it. */
+export interface ShareItemInput {
+  type: ShareBundleItemView["type"];
+  ref_id?: number; // wiki items omit it
+  ref_key?: string; // wiki items: the Outline UUID
+  selector?: { mode: string; op_keys?: string[]; tags?: string[] }; // api_doc only
+  issues?: IssuesSelector; // issues only
 }
 
 export interface ShareBundleView {
@@ -974,6 +989,30 @@ export interface BundleFileItem {
   size_bytes: number;
 }
 
+export type IssueStatus = "backlog" | "todo" | "in_progress" | "review" | "done";
+
+/** One board item as a guest reads it. Dates are YYYY-MM-DD. */
+export interface BundleIssue {
+  id: number;
+  title: string;
+  description: string; // markdown: the item's specification
+  status: IssueStatus;
+  priority: "critical" | "high" | "medium" | "low";
+  expected_end_date?: string;
+  start_date?: string;
+  end_date?: string;
+  updated_at: string;
+  /** Only when the link's owner chose to send them. */
+  assignees?: string[];
+}
+
+/** A project's board in a link, in board order, read when the link is opened. truncated: cut at 500 items. */
+export interface BundleBacklog {
+  project: string;
+  issues: BundleIssue[];
+  truncated?: boolean;
+}
+
 export interface BundlePayload {
   title: string;
   description?: string;
@@ -981,6 +1020,7 @@ export interface BundlePayload {
   api_docs: BundleApiDocItem[];
   wiki: BundleWikiItem[];
   files: BundleFileItem[];
+  backlogs: BundleBacklog[];
   /** The guest may send .xlsx workbooks back, within the two caps. */
   accepts_uploads: boolean;
   upload_max_files?: number;
