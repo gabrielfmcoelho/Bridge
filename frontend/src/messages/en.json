@@ -1361,7 +1361,7 @@
     "proxyOther": "Other",
     "proxyNone": "No target",
     "proxyAliases": "Proxy aliases",
-    "proxyAliasesHint": "Name the entry point behind each address or CNAME target. Several targets can share an alias, such as a proxy's public and internal address. A record takes the alias of its external target, else of its internal one; a target with no alias shows as Other.",
+    "proxyAliasesHint": "Name the entry point behind each address or CNAME target. Several targets can share an alias, such as a proxy's public and internal address. A record takes the alias of its internal target, else of its external one; a target with no alias shows as Other.",
     "proxyAliasTarget": "IP or CNAME target",
     "proxyAliasName": "Alias",
     "proxyAliasAdd": "Add target",
@@ -4262,7 +4262,8 @@
       "service": "Service",
       "project": "Project",
       "contact": "Contact",
-      "entidade": "Responsible entidade"
+      "entidade": "Responsible entidade",
+      "proxy": "Proxy"
     },
     "unlinked": {
       "host": "No host",

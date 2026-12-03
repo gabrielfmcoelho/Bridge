@@ -12,8 +12,9 @@ export function proxyLabel(d: DNSRecord, t: T): string {
   return d.proxy === "outros" ? t("dns.proxyOther") : d.proxy || "";
 }
 
-/** The address behind the proxy: the outside answer when there is one. */
-export const proxyTarget = (d: DNSRecord) => d.ext_target || d.obs_target || "";
+/** The record's targets, the inside view first ("10.0.100.58 · 200.23.153.160");
+ *  written once when both views agree. */
+export const proxyTarget = (d: DNSRecord) => [...new Set([d.obs_target, d.ext_target].filter(Boolean))].join(" · ");
 
 export default function ProxyBadge({ dns }: { dns: DNSRecord }) {
   const { t } = useLocale();

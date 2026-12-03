@@ -361,7 +361,7 @@ type proxyAliasesBody struct {
 // handleListProxyAliases godoc
 //
 //	@Summary		List the proxy aliases
-//	@Description	Any role. Each alias names the entry point behind one target (an address or a CNAME target); several targets may share an alias. A record's proxy is the alias of one of its external targets, else of an internal one.
+//	@Description	Any role. Each alias names the entry point behind one target (an address or a CNAME target); several targets may share an alias. A record's proxy is the alias of one of its internal targets, else of an external one.
 //	@Tags			dns
 //	@Produce		json
 //	@Success		200	{object}	proxyAliasesBody

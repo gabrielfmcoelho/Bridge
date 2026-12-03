@@ -4,6 +4,9 @@
 // to something the caller can't name (deleted, out of scope) is dropped.
 
 export type GroupEntity = "host" | "dns" | "service" | "project" | "contact" | "entidade";
+/** A list's group-by choice: a related entity, or a field of the item itself. */
+export type GroupBy = GroupEntity | "proxy";
+export const isGroupEntity = (by: GroupBy | ""): by is GroupEntity => !!by && by !== "proxy";
 /** What can be grouped: any GroupEntity, plus assets only ever grouped (APIs). */
 export type GroupItemEntity = GroupEntity | "api_catalog" | "database";
 
@@ -65,4 +68,23 @@ export function groupItems<T extends { id: number }>(
     .sort((x, y) => x.label.localeCompare(y.label));
   if (unlinked.length > 0) out.push({ id: null, label: unlinkedLabel, items: unlinked });
   return out;
+}
+
+/**
+ * Buckets items by a value of their own (DNS records by proxy). Each item is
+ * in exactly one group; groups are sorted by label, except the `last` keys,
+ * which close the list in the order given.
+ */
+export function groupByValue<T>(items: T[], keyOf: (item: T) => string, labelOf: (key: string) => string, last: string[] = []): ItemGroup<T>[] {
+  const buckets = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key)!.push(item);
+  }
+  const rank = (key: string) => last.indexOf(key);
+  return [...buckets]
+    .map(([key, groupItems]) => ({ key, label: labelOf(key), items: groupItems }))
+    .sort((x, y) => rank(x.key) - rank(y.key) || x.label.localeCompare(y.label))
+    .map(({ label, items: groupItems }, i) => ({ id: i, label, items: groupItems }));
 }

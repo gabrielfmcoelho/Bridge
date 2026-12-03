@@ -609,8 +609,8 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   `dns_proxy_aliases` (target → alias, several targets per alias; `GET`/`PUT
   /api/dns/proxy-aliases`, admin writes, edited from the DNS list's bulk menu)
   names the entry point behind a target. `proxy` on every DNS read is computed
-  in SQL (`dnsProxyExpr`): alias of an external target, else of an internal
-  one, else `outros` (`models.ProxyOther`) when the record has a target, `""`
+  in SQL (`dnsProxyExpr`): alias of an internal target, else of an external
+  one (the team's choice: they work from inside), else `outros` (`models.ProxyOther`) when the record has a target, `""`
   when it resolved nowhere. Never stored, so an alias edit re-labels every
   record at once. `?proxy=` filters by alias, `outros` or `none`; the aliases
   `outros` / `none` are reserved.

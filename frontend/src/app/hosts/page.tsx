@@ -47,7 +47,7 @@ import GroupByMenu from "@/components/inventory/GroupByMenu";
 import Icon from "@/components/ui/Icon";
 import DropdownMenu, { DropdownMenuGroup, DropdownMenuItem } from "@/components/ui/DropdownMenu";
 import { useRelationGroups } from "@/hooks/useRelationGroups";
-import type { GroupEntity } from "@/lib/grouping";
+import type { GroupBy } from "@/lib/grouping";
 import type { Host, HostFilters, HostSortConfig, OSUpdateResult } from "@/lib/types";
 
 // activeMethodStatus returns the test status of the SSH method that would
@@ -115,7 +115,7 @@ export default function HostsPage() {
   }, []);
 
   const [sort, setSort] = useLocalStorage<HostSortConfig>("hosts_sort", { field: "nickname", direction: "asc" });
-  const [groupBy, setGroupBy] = useLocalStorage<GroupEntity | "">("hosts_groupBy", "");
+  const [groupBy, setGroupBy] = useLocalStorage<GroupBy | "">("hosts_groupBy", "");
 
   // Typing asks the server once the user pauses, not once per key.
   const searchQ = useDebounce(search.trim(), 250);
