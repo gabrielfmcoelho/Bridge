@@ -29,7 +29,7 @@ and contacts. Access is scoped by a hierarchical org-unit tree called
 | Frontend build | `cd frontend && npm run build` |
 | Frontend dev | `cd frontend && npm run dev` |
 | Frontend dev, no Go backend | `cd frontend && npm run dev:mock` — sets `NEXT_PUBLIC_USE_MOCK_API=1`, which repoints `API_BASE` at the in-app mock (`src/app/mock/api/[...path]/route.ts` + `src/mocks/`). **Required for `/catalog` and `/requests`**: those routes have no Go backend yet, so plain `npm run dev` proxies them to Go and gets 404. `POST /mock/api/__user {role, entidade_slug}` switches persona, `POST /mock/api/__reset` re-seeds. |
-| Frontend unit tests | No runner is installed. Run each `*.test.ts` file individually with Node's built-in runner (Node 24 strips TS natively), e.g. `node --test src/lib/entidades.test.ts`. Files: `src/lib/{entidades,requests,aiDraft,offeringSchema,releases,shareBundles,breadcrumbs,constants,vulns,sshCustomOps,webDns,backupPreview,scanSections}.test.ts`, `src/mocks/scope.test.ts`, `src/app/{hosts,dns,services}/_components/{host,dns,service}Insights.test.ts`, `src/app/atlas/{apis,databases}/_components/{api,database}Insights.test.ts`, `src/app/_home/homeModel.test.ts`, `src/components/ai/chatModel.test.ts` (insight modules stay runtime-import free so Node can run them) |
+| Frontend unit tests | No runner is installed. Run each `*.test.ts` file individually with Node's built-in runner (Node 24 strips TS natively), e.g. `node --test src/lib/entidades.test.ts`. Files: `src/lib/{entidades,requests,aiDraft,offeringSchema,releases,shareBundles,markdown,breadcrumbs,constants,vulns,sshCustomOps,webDns,backupPreview,scanSections}.test.ts`, `src/mocks/scope.test.ts`, `src/app/{hosts,dns,services}/_components/{host,dns,service}Insights.test.ts`, `src/app/atlas/{apis,databases}/_components/{api,database}Insights.test.ts`, `src/app/_home/homeModel.test.ts`, `src/components/ai/chatModel.test.ts` (insight modules stay runtime-import free so Node can run them) |
 
 ## Architecture
 
@@ -93,7 +93,7 @@ are `(asset_type, asset_id, entidade_id, relation)` with
 Postgres only (`internal/database/dialect.go`); `SSHCM_DB_DSN` is required.
 Migrations are Go string literals appended to the `migrationsPostgres` slice
 in `internal/database/migrations_postgres.go`, one `// Version N` comment
-per element, currently at **v136**. Use idempotent idioms:
+per element, currently at **v138**. Use idempotent idioms:
 `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`,
 `INSERT ... ON CONFLICT DO NOTHING`.
 A test about one migration must find it **by its content**, never as "the last
@@ -480,6 +480,82 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   names are read in bulk; wiki titles come from Outline at most once a day per
   page (in-memory `wikiTitleCache`, 24h), so a renamed page shows its old title
   in the list until then. The redeem page always reads Outline live.
+- Files on share links (v137, `internal/vault/share_files.go`,
+  `internal/api/share_file_handlers.go`): a link can hand files out (item type
+  `file` → a `share_files` row of kind `template`) and, with `accepts_uploads`,
+  take `.xlsx` workbooks back (`share_bundle_submissions`). The guest never
+  gets an account. Content sits in MinIO under `bridge/share-files/`,
+  **encrypted by Bridge with the vault key before it leaves the process** (the
+  bucket is the datalake's); Postgres keeps name, size, SHA-256 and nonce, and
+  a purge deletes the object but keeps the row. Guest uploads must pass
+  `vault.CheckXLSX` (extension, declared type, `PK` at offset 0, ZIP directory
+  with no duplicate or backslash names; no macros, ActiveX, embedded objects,
+  external links or data connections — judged by the content types the file
+  **declares**, not by its folders) within the link's caps (default 10 files
+  of 5 MB, at most 50 of 20 MB; a file `rejected` for correction frees its
+  slot). The object is PUT **before** the short transaction that counts the
+  slot under the link's row lock (`recordSubmission`): a slow store must not
+  hold the link. Files handed out may be any type and are always served as a
+  download (`serveFile`: attachment, octet-stream, nosniff). A link that takes
+  files always has a passphrase of at least 12 characters — Bridge generates
+  one when none is given, answers it once at creation and **never mails it**
+  (`PassphraseApart`).
+  **Who works a project's exchange** (its template set, its links, what they
+  received, their access log): admins, and editors on the project's
+  **responsible** side — an org unit holding the project's `responsible` grant
+  is in their visible set. `creator` and `global` grants open the project, not
+  its files, so this is `responsibleSideSQL`, not `store.VisibleExpr`; anyone
+  else gets 404. That side reads, downloads and sets a file's status; renew,
+  revoke, resend and purge stay with the link's owner and admins. Retention:
+  content is purged 60 days after receipt at the latest and 30 days after a
+  file is marked `processed` (the hourly `ShareLinkJanitor`, `WithFiles`), with
+  the bucket rule `bridge-share-submissions` (61 days, set when such a link is
+  created) behind it.
+- A project's backlog on a share link (v138, `internal/vault/share_backlog.go`):
+  item type `issues` (ref_id = the project; filter as JSON in the item's
+  `selector`: board columns, empty = all but `done`, and whether assignee
+  names go along). Read **live** at every opening, like the rest of a link.
+  What leaves Bridge is the board's planning work and nothing else of an
+  item: only items whose **parent is the project** (`entity_type = 'project'`
+  — not every row naming it in `project_id`, which is a link an item on a
+  service or an org unit can carry), only `issues.source` in the allowlist
+  `backlogOrigins` (`manual`, `canvas` — never alerts, vulnerability findings
+  or an origin added later), not archived, and only the columns `backlog()`
+  selects (title, markdown description, status, priority, dates; assignee
+  **display names** only on request, never a login) — an item's links to
+  hosts, DNS, services and alerts, its creator and `source_ref` are never
+  read there. Items come out in reading order (in progress first), so the
+  500-item cap cuts ideas, not work in hand. One backlog per project per
+  link; a backlog item resent without its filter keeps the stored one
+  (`keepIssuesFilters`). Because a board can go out, where an item sits and
+  where it came from are the **server's** word in the issue handlers: a
+  create or a move needs `CanSee` on the project and on the new parent, and
+  `source` is fixed at creation (`settleIssueEdit`; a blank one becomes
+  `manual` on a person's edit, and both create routes default to `manual`).
+  Whoever sees the project may share its board (`store.VisibleExpr`, the
+  board's own rule — unlike received files).
+  The owner's preview (`GET /api/projects/{id}/share-backlog`) runs the same
+  `backlog()` the guest read does: one rule, no drift. The description is
+  shown to outsiders as written, and an edit on the board shows on the next
+  opening: nothing internal belongs in it.
+- Public share routes (`GET /api/share-bundle/{token}` and the three under it):
+  the passphrase travels percent-encoded in `X-Share-Passphrase`, never in the
+  URL; `scrubPath` redacts the token in every log line; `openBundle` is the one
+  gate ladder (a refusal on a link that exists is logged as `denied` with the
+  reason — a wrong passphrase every time, a dead link once a minute; a
+  request with no passphrase is the page asking and is neither hashed, logged
+  nor counted; only `RedeemBundle` takes a view, in one conditional UPDATE);
+  one `auth.KeyMeter` limits them per caller address (checked first: past its
+  budget a caller touches no other key) and per link, and locks a link for 15
+  minutes after ten wrong passphrases (429) — the try is taken **before** the
+  Argon2 hash and given back unless the passphrase was wrong
+  (`sharePassphraseSettled`), and at most four hashes run at once. The lock is
+  per link: whoever holds only the URL can keep it locked. The upload route
+  gates **before** it reads the body (`UploadCap`). The caller address is
+  `auth.ClientIP`: the nearest `X-Forwarded-For` hop that is not a trusted
+  proxy, counted only when the request itself came from one — every private
+  address by default, or only `SSHCM_TRUSTED_PROXIES` (comma-separated CIDRs)
+  when set.
 - Host page tabs (`frontend/src/app/hosts/[slug]/HostDetail.tsx`): **Operações**
   has two sections, Comandos SSH (editors) and Manutenção (admins only);
   **Vulnerabilidades** (`HostVulns`) is the host's software with each version's

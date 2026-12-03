@@ -96,3 +96,69 @@ func StartTokenUsageFlusher(ctx context.Context, db *sql.DB) {
 		}
 	}()
 }
+
+// KeyMeter counts hits per key in fixed windows: the limiter of the public
+// (anonymous) routes, keyed by caller IP or by share link. A nil meter counts
+// nothing, so handlers built without one are unlimited.
+//
+// ponytail: in-memory like tokenMeter above, with the same limit if Bridge is
+// ever replicated.
+type KeyMeter struct {
+	mu      sync.Mutex
+	windows map[string]keyWindow
+	swept   time.Time // when finished windows were last dropped
+}
+
+type keyWindow struct {
+	start  time.Time
+	period time.Duration
+	count  int
+}
+
+func NewKeyMeter() *KeyMeter { return &KeyMeter{windows: map[string]keyWindow{}} }
+
+// Hit counts one hit of key in its current window of length period and
+// returns the window's count and the seconds until it resets.
+func (m *KeyMeter) Hit(key string, period time.Duration) (count, retry int) {
+	return m.at(key, period, time.Now(), 1)
+}
+
+// Count is Hit without counting.
+func (m *KeyMeter) Count(key string, period time.Duration) (count, retry int) {
+	return m.at(key, period, time.Now(), 0)
+}
+
+// Forgive takes one hit back: a hit reserved before its outcome was known,
+// that turned out not to count.
+func (m *KeyMeter) Forgive(key string, period time.Duration) {
+	m.at(key, period, time.Now(), -1)
+}
+
+func (m *KeyMeter) at(key string, period time.Duration, now time.Time, add int) (int, int) {
+	if m == nil {
+		return 0, 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// Finished windows go once a minute, never per request: under a flood of
+	// fresh keys a per-request scan of the map is itself the outage.
+	if now.Sub(m.swept) >= time.Minute {
+		m.swept = now
+		for k, w := range m.windows {
+			if now.Sub(w.start) >= w.period {
+				delete(m.windows, k)
+			}
+		}
+	}
+	w := m.windows[key]
+	if now.Sub(w.start) >= period {
+		w = keyWindow{start: now, period: period}
+	}
+	w.count = max(w.count+add, 0)
+	if w.count > 0 {
+		m.windows[key] = w
+	} else {
+		delete(m.windows, key)
+	}
+	return w.count, int(period-now.Sub(w.start))/int(time.Second) + 1
+}

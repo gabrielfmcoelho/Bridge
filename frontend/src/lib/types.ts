@@ -821,11 +821,26 @@ export interface ApiDocSelector {
 // --- Share bundles (Phase D–E) ---
 
 export interface ShareBundleItemView {
-  type: "secret" | "api_doc" | "wiki_doc" | "wiki_collection";
-  ref_id: number;
+  type: "secret" | "api_doc" | "wiki_doc" | "wiki_collection" | "file" | "issues";
+  ref_id: number; // a "file" item: the ShareFile id; an "issues" item: the project
   ref_key?: string; // string UUID for wiki items (ref_id is 0)
-  label: string;
-  selector?: string; // raw JSON selector for api_doc items
+  label: string; // an "issues" item: the project's name
+  selector?: string; // raw JSON: an api_doc's selector, an "issues" item's filter (IssuesSelector)
+}
+
+/** An "issues" item's filter: the board columns that go in the link (none = every one but done) and whether assignee names go along. */
+export interface IssuesSelector {
+  statuses?: string[];
+  assignees?: boolean;
+}
+
+/** One item of a link as the create and replace-items requests take it. */
+export interface ShareItemInput {
+  type: ShareBundleItemView["type"];
+  ref_id?: number; // wiki items omit it
+  ref_key?: string; // wiki items: the Outline UUID
+  selector?: { mode: string; op_keys?: string[]; tags?: string[] }; // api_doc only
+  issues?: IssuesSelector; // issues only
 }
 
 export interface ShareBundleView {
@@ -852,6 +867,50 @@ export interface ShareBundleView {
   last_access_at?: string | null;
   /** The link and passphrase are stored encrypted, so an admin can reveal them. */
   recoverable?: boolean;
+  /** The guest may send .xlsx workbooks back, within the two caps. */
+  accepts_uploads: boolean;
+  upload_max_files: number;
+  upload_max_bytes: number;
+  /** The project the link is tied to: its responsible side reads the link too. */
+  project_id?: number;
+  submission_count: number;
+  last_submission_at?: string;
+}
+
+/** A file kept to hand out on share links (a project's template set). */
+export interface ShareFile {
+  id: number;
+  project_id?: number;
+  filename: string;
+  size_bytes: number;
+  sha256: string;
+  content_type: string;
+  created_by_name: string;
+  created_at: string;
+}
+
+/** What the guest gets for a workbook sent through a link: never content, never status. */
+export interface SubmissionReceipt {
+  id: number;
+  filename: string;
+  size_bytes: number;
+  sha256: string;
+  note: string;
+  received_at: string;
+}
+
+export type SubmissionStatus = "received" | "downloaded" | "processed" | "rejected";
+
+/** A received workbook as staff see it. purged: the content is gone, the row and its fingerprint stay. */
+export interface ShareSubmission extends SubmissionReceipt {
+  remote_ip: string;
+  status: SubmissionStatus;
+  /** processed: the import batch; rejected: why. Replaced on each status change. */
+  status_note: string;
+  status_by_name?: string;
+  status_at?: string;
+  purge_after: string;
+  purged: boolean;
 }
 
 /** What an admin gets back from POST /api/share-bundles/{id}/reveal. */
@@ -923,12 +982,49 @@ export interface BundleWikiItem {
   truncated?: boolean;
 }
 
+/** A file the guest can download (GET /api/share-bundle/{token}/files/{id}). */
+export interface BundleFileItem {
+  id: number;
+  name: string;
+  size_bytes: number;
+}
+
+export type IssueStatus = "backlog" | "todo" | "in_progress" | "review" | "done";
+
+/** One board item as a guest reads it. Dates are YYYY-MM-DD. */
+export interface BundleIssue {
+  id: number;
+  title: string;
+  description: string; // markdown: the item's specification
+  status: IssueStatus;
+  priority: "critical" | "high" | "medium" | "low";
+  expected_end_date?: string;
+  start_date?: string;
+  end_date?: string;
+  updated_at: string;
+  /** Only when the link's owner chose to send them. */
+  assignees?: string[];
+}
+
+/** A project's board in a link, in board order, read when the link is opened. truncated: cut at 500 items. */
+export interface BundleBacklog {
+  project: string;
+  issues: BundleIssue[];
+  truncated?: boolean;
+}
+
 export interface BundlePayload {
   title: string;
   description?: string;
   secrets: BundleSecretItem[];
   api_docs: BundleApiDocItem[];
   wiki: BundleWikiItem[];
+  files: BundleFileItem[];
+  backlogs: BundleBacklog[];
+  /** The guest may send .xlsx workbooks back, within the two caps. */
+  accepts_uploads: boolean;
+  upload_max_files?: number;
+  upload_max_bytes?: number;
   /** Last 30 days of each shared Keycloak key's own requests (absent when SigNoz is off). */
   usage?: BundleKeyUsage[];
 }
@@ -945,15 +1041,19 @@ export interface BundleKeyUsage {
 // ShareBundleAccessEntry is one access-log row returned by
 // GET /api/share-bundles/{id}/access-log: an anonymous guest redemption
 // (network metadata only), an admin reveal or an email send (actor_name says
-// who; sent_to, for a send, the address).
+// who; sent_to, for a send, the address). detail: the reason of a "denied"
+// attempt (passphrase | expired | revoked | max_views), the file name of the
+// file actions.
 export interface ShareBundleAccessEntry {
   accessed_at: string;
   remote_ip: string;
   user_agent: string;
   used_passphrase: boolean;
-  action?: "redeem" | "reveal" | "send";
+  action?: "redeem" | "reveal" | "send" | "denied" | "file_download" | "upload"
+    | "submission_download" | "submission_status" | "submission_purge";
   actor_name?: string;
   sent_to?: string;
+  detail?: string;
 }
 
 /** One address's outcome from POST /api/share-bundles/{id}/send. */

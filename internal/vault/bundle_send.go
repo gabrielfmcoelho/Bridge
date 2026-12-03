@@ -22,6 +22,8 @@ type BundleDelivery struct {
 	Passphrase     string
 	RecipientName  string
 	RecipientEmail string
+	// AcceptsUploads: the passphrase of such a link is never mailed with it.
+	AcceptsUploads bool
 }
 
 // BundleForSend decrypts a live bundle's token and passphrase so the server
@@ -41,12 +43,12 @@ func (r *SecretRepo) BundleForSend(ctx context.Context, actor ActorContext, bund
 	err := r.db.QueryRowContext(ctx,
 		`SELECT b.title, b.description, b.expires_at, b.revoked_at, b.deleted_at, b.max_views, b.view_count,
 		        b.token_cipher, b.token_nonce, b.passphrase_cipher, b.passphrase_nonce,
-		        COALESCE(c.name, ''), COALESCE(c.email, '')
+		        COALESCE(c.name, ''), COALESCE(c.email, ''), b.accepts_uploads
 		   FROM share_bundles b
 		   LEFT JOIN contacts c ON c.id = b.recipient_contact_id AND c.deleted_at IS NULL
 		  WHERE b.id = ? AND `+scope, append([]any{bundleID}, args...)...,
 	).Scan(&d.Title, &d.Description, &expires, &revoked, &deleted, &maxViews, &viewCount,
-		&tokCT, &tokNonce, &passCT, &passNonce, &d.RecipientName, &d.RecipientEmail)
+		&tokCT, &tokNonce, &passCT, &passNonce, &d.RecipientName, &d.RecipientEmail, &d.AcceptsUploads)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrBundleNotFound
 	}

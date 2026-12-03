@@ -22,7 +22,12 @@ export interface SendTarget {
   recipient_contact_id?: number | null;
   /** That contact's email when already known (the /shares list carries it). */
   recipient_email?: string;
+  /** A link that accepts files: its email never carries the passphrase. */
+  accepts_uploads?: boolean;
 }
+
+// Links open on the configured public URL when there is one, else on this origin.
+export const shareOrigin = () => process.env.NEXT_PUBLIC_BASE_URL || window.location.origin;
 
 /** ShareSendForm in a modal — the /shares page's "send by email" action. */
 export default function ShareSendModal({ target, onClose }: { target: SendTarget | null; onClose: () => void }) {
@@ -68,7 +73,7 @@ export function ShareSendForm({ target, onDone, onCancel }: { target: SendTarget
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-[var(--text-secondary)]">{t("shares.send.hint")}</p>
+      <p className="text-sm text-[var(--text-secondary)]">{target.accepts_uploads ? t("shares.send.hintNoPassphrase") : t("shares.send.hint")}</p>
       <TagInput
         label={t("shares.send.to")}
         tags={emails}
@@ -97,9 +102,10 @@ export function ShareSendForm({ target, onDone, onCancel }: { target: SendTarget
 
 /**
  * The "link created" step of the share modals: the URL to copy, the
- * shown-once warning, and sending it by email right there.
+ * shown-once warning, and sending it by email right there. passphrase is the
+ * one Bridge generated (a link that accepts files, none typed): shown once.
  */
-export function ShareLinkCreated({ url, target, onClose }: { url: string; target: SendTarget | null; onClose: () => void }) {
+export function ShareLinkCreated({ url, target, passphrase, onClose }: { url: string; target: SendTarget | null; passphrase?: string; onClose: () => void }) {
   const { t } = useLocale();
   const [sending, setSending] = useState(false);
   return (
@@ -110,6 +116,15 @@ export function ShareLinkCreated({ url, target, onClose }: { url: string; target
         <CopyButton value={url} variant="primary" label={t("atlas.apis.copyLink")} copiedLabel={t("atlas.apis.copied")} />
       </div>
       <p className="text-xs text-[var(--warning)]">⚠ {t("atlas.apis.tokenOnce")}</p>
+      {passphrase && (
+        <div className="flex items-end gap-2">
+          <Input label={t("shares.passphrase")} value={passphrase} readOnly className="font-mono text-xs" />
+          <CopyButton value={passphrase} label={t("common.copy")} copiedLabel={t("common.copied")} />
+        </div>
+      )}
+      {target?.accepts_uploads && (
+        <StatusAlert variant="warning">{passphrase ? t("shares.send.passphraseGenerated") : t("shares.send.passphraseOwn")}</StatusAlert>
+      )}
       {sending && target ? (
         <div className="border-t border-[var(--border-subtle)] pt-3">
           <ShareSendForm target={target} onDone={onClose} onCancel={() => setSending(false)} />

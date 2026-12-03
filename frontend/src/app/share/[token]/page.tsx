@@ -5,17 +5,22 @@ import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import Card from "@/components/ui/Card";
 import SectionCard from "@/components/ui/SectionCard";
+import StatusAlert from "@/components/ui/StatusAlert";
 import ApiReference from "@/components/atlas/apis/ApiReference";
 import ShareIndexSidebar from "@/components/share/ShareIndexSidebar";
 import ShareWikiSection from "@/components/share/ShareWikiSection";
 import ShareKeyScopes from "@/components/share/ShareKeyScopes";
+import ShareGuestFiles from "@/components/share/ShareGuestFiles";
+import ShareBacklog from "@/components/share/ShareBacklog";
 import { RequestsPanel } from "@/components/telemetry/RequestsTab";
+import { sharePassHeader } from "@/lib/api";
 import type { BundlePayload } from "@/lib/types";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useAppearance } from "@/contexts/AppearanceContext";
 import { useLocale } from "@/contexts/LocaleContext";
 import Divider from "@/components/ui/Divider";
 import Icon from "@/components/ui/Icon";
+import IconButton from "@/components/ui/IconButton";
 import { ICON_PATHS } from "@/lib/icon-paths";
 
 // Public reveal page for a share bundle (GET /api/share-bundle/{token}); a
@@ -25,6 +30,8 @@ import { ICON_PATHS } from "@/lib/icon-paths";
 //   200 { ... }   -> reveal
 //   401 { error } -> passphrase required or incorrect
 //   404 { error } -> expired / revoked / exhausted / unknown
+//   429 { error } -> too many requests, or locked after 10 wrong passphrases
+//                    (Retry-After: seconds)
 // We branch on HTTP status, never message text.
 
 // Same switch as lib/api.ts: `npm run dev:mock` serves the redeem from /mock.
@@ -36,21 +43,19 @@ type ViewState =
   | { kind: "needsPassphrase"; incorrect: boolean }
   | { kind: "bundle"; payload: BundlePayload }
   | { kind: "gone" }
+  /** minutes to wait; 0 when the server didn't say. */
+  | { kind: "locked"; minutes: number }
   | { kind: "error"; message: string };
 
-// The bundle content is organized into category tabs (Secrets / API / Wiki);
-// only categories with content get a tab.
-type BundleTab = "secrets" | "api" | "wiki" | "usage";
-
-function withPass(path: string, passphrase?: string): string {
-  const qs = passphrase ? `?passphrase=${encodeURIComponent(passphrase)}` : "";
-  return `${API_BASE}${path}${qs}`;
-}
+// The bundle content is organized into category tabs (Secrets / API / Wiki /
+// Backlog / Files); only categories with content get a tab.
+type BundleTab = "secrets" | "api" | "wiki" | "backlog" | "usage" | "files";
 
 async function redeem(token: string, passphrase?: string): Promise<ViewState> {
   let res: Response;
   try {
-    res = await fetch(withPass(`/api/share-bundle/${encodeURIComponent(token)}`, passphrase));
+    // The passphrase rides in a header: a URL stays in proxy and access logs.
+    res = await fetch(`${API_BASE}/api/share-bundle/${encodeURIComponent(token)}`, { headers: sharePassHeader(passphrase) });
   } catch {
     return { kind: "error", message: "share.connectionError" };
   }
@@ -60,6 +65,7 @@ async function redeem(token: string, passphrase?: string): Promise<ViewState> {
   }
   if (res.status === 401) return { kind: "needsPassphrase", incorrect: Boolean(passphrase) };
   if (res.status === 404) return { kind: "gone" };
+  if (res.status === 429) return { kind: "locked", minutes: Math.ceil((Number(res.headers.get("Retry-After")) || 0) / 60) };
   const body = await res.json().catch(() => ({}));
   return { kind: "error", message: body.error || `share.requestFailed:${res.status}` };
 }
@@ -156,6 +162,28 @@ function parseSecretPayload(payload: string, type?: string): ParsedPayload {
   }
 }
 
+// Show / hide and copy are icons: the row is a value, not a toolbar. The label
+// is the accessible name and the tooltip; "copied" answers in place. CopyIcon
+// is ui/CopyButton's iconOnly look for this page's shared copied state.
+function RevealIcon({ revealed, onClick }: { revealed: boolean; onClick: () => void }) {
+  const { t } = useLocale();
+  return (
+    <IconButton label={revealed ? t("common.hide") : t("common.show")} aria-pressed={revealed} onClick={onClick} className="shrink-0">
+      <Icon path={revealed ? ICON_PATHS.eyeOff : ICON_PATHS.eye} className="w-4 h-4" />
+    </IconButton>
+  );
+}
+
+function CopyIcon({ copied, onClick }: { copied: boolean; onClick: () => void }) {
+  const { t } = useLocale();
+  return (
+    <IconButton label={copied ? t("common.copied") : t("common.copy")} onClick={onClick} className="shrink-0">
+      <Icon path={copied ? ICON_PATHS.check : ICON_PATHS.copy} className={`w-4 h-4 ${copied ? "text-[var(--success)]" : ""}`} />
+      <span className="sr-only" aria-live="polite">{copied ? t("common.copied") : ""}</span>
+    </IconButton>
+  );
+}
+
 function SecretPayloadViewer({
   payload,
   type,
@@ -187,21 +215,8 @@ function SecretPayloadViewer({
         <span className="font-mono text-xs text-[var(--text-primary)] select-all truncate flex-1 pl-1">
           {isRevealed ? val : "••••••••••••••••"}
         </span>
-        <button
-          type="button"
-          onClick={() => toggleReveal(0)}
-          className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] px-2 py-1 cursor-pointer font-medium"
-        >
-          {isRevealed ? t("common.hide") : t("common.show")}
-        </button>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => onCopy(val, currentKey)}
-          className="shrink-0"
-        >
-          {copiedKey === currentKey ? t("common.copied") : t("common.copy")}
-        </Button>
+        <RevealIcon revealed={isRevealed} onClick={() => toggleReveal(0)} />
+        <CopyIcon copied={copiedKey === currentKey} onClick={() => onCopy(val, currentKey)} />
       </div>
     );
   }
@@ -220,23 +235,9 @@ function SecretPayloadViewer({
               <span className="text-2xs font-semibold text-[var(--text-secondary)]">
                 {f.label.startsWith("share.fields.") ? t(f.label) : f.label}
               </span>
-              <div className="flex items-center gap-2">
-                {isSensitive && (
-                  <button
-                    type="button"
-                    onClick={() => toggleReveal(idx)}
-                    className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                  >
-                    {isRevealed ? t("common.hide") : t("common.show")}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onCopy(f.value, fieldKey)}
-                  className="text-xs text-[var(--accent)] hover:underline cursor-pointer font-medium"
-                >
-                  {isCopied ? t("common.copied") : t("common.copy")}
-                </button>
+              <div className="flex items-center gap-1">
+                {isSensitive && <RevealIcon revealed={!!isRevealed} onClick={() => toggleReveal(idx)} />}
+                <CopyIcon copied={isCopied} onClick={() => onCopy(f.value, fieldKey)} />
               </div>
             </div>
             {f.isCode ? (
@@ -367,7 +368,6 @@ export default function SharedSecretPage(props: { params: Promise<{ token: strin
   // Next 16: route params arrive as a Promise, unwrapped with React's use().
   const { token } = use(props.params);
 
-  const { theme } = useTheme();
   const { t } = useLocale();
   const { appName, appColor, appLogo } = useAppearance();
   const [state, setState] = useState<ViewState>({ kind: "loading" });
@@ -388,12 +388,15 @@ export default function SharedSecretPage(props: { params: Promise<{ token: strin
     void attempt();
   }, [attempt]);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!passphrase) return;
+  async function submit(pass?: string) {
     setSubmitting(true);
-    await attempt(passphrase);
+    await attempt(pass);
     setSubmitting(false);
+  }
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (passphrase) void submit(passphrase);
   }
 
   async function handleCopy(value: string, key: string) {
@@ -416,7 +419,11 @@ export default function SharedSecretPage(props: { params: Promise<{ token: strin
     if (b.secrets.length) tabs.push({ key: "secrets", label: t("share.secrets"), count: b.secrets.length });
     if (b.api_docs.length) tabs.push({ key: "api", label: t("share.apis"), count: b.api_docs.length });
     if (b.wiki.length) tabs.push({ key: "wiki", label: t("share.wiki"), count: b.wiki.length });
+    // ?? []: a server older than this page sends no backlogs.
+    const backlogs = b.backlogs ?? [];
+    if (backlogs.length) tabs.push({ key: "backlog", label: t("share.backlog.tab"), count: backlogs.reduce((n, x) => n + x.issues.length, 0) });
     if (b.usage?.length) tabs.push({ key: "usage", label: t("share.usage"), count: b.usage.length });
+    if (b.files.length || b.accepts_uploads) tabs.push({ key: "files", label: t("share.files.tab"), count: b.files.length });
     const effectiveTab: BundleTab | null =
       activeTab && tabs.some((x) => x.key === activeTab) ? activeTab : tabs[0]?.key ?? null;
     return (
@@ -497,15 +504,15 @@ export default function SharedSecretPage(props: { params: Promise<{ token: strin
                       }`}
                     >
                       {tab.label}
-                      <span className="ml-1.5 text-2xs opacity-60">{tab.count}</span>
+                      {tab.count > 0 && <span className="ml-1.5 text-2xs opacity-60">{tab.count}</span>}
                     </button>
                   ))}
                 </div>
               )}
 
-              {/* Usage has no index rail: without this the sidebar renders nothing and the
-                  panel would land in its 220px column. */}
-              <div className={`grid grid-cols-1 gap-5 items-start ${effectiveTab === "usage" ? "" : "lg:grid-cols-[220px_minmax(0,1fr)]"}`}>
+              {/* Usage, files and backlog have no index rail: without this the sidebar renders nothing
+                  and the panel would land in its 220px column. */}
+              <div className={`grid grid-cols-1 gap-5 items-start ${effectiveTab === "usage" || effectiveTab === "files" || effectiveTab === "backlog" ? "" : "lg:grid-cols-[220px_minmax(0,1fr)]"}`}>
                 {/* Index rail — scoped to the active tab (with its own search). */}
                 <ShareIndexSidebar
                   secrets={effectiveTab === "secrets" ? b.secrets : []}
@@ -560,35 +567,29 @@ export default function SharedSecretPage(props: { params: Promise<{ token: strin
                       ))}
                     </div>
                   )}
+
+                  {effectiveTab === "backlog" && (
+                    <div className="space-y-5">
+                      {backlogs.map((backlog, i) => <ShareBacklog key={i} backlog={backlog} />)}
+                    </div>
+                  )}
+
+                  {effectiveTab === "files" && <ShareGuestFiles token={token} passphrase={passphrase} bundle={b} />}
                 </div>
               </div>
             </div>
           )}
 
-          {b.secrets.length === 0 && b.api_docs.length === 0 && b.wiki.length === 0 && (
-            <div className={`text-sm rounded-[var(--radius-md)] p-3 ${
-              theme === "light"
-                ? "bg-[var(--warning)] border border-[var(--warning)] text-[var(--warning)]"
-                : "bg-[var(--warning)]/10 border border-[var(--warning)]/25 text-[var(--warning)]"
-            }`}>
-              {t("share.noContent")}
-            </div>
-          )}
+          {tabs.length === 0 && <StatusAlert variant="warning">{t("share.noContent")}</StatusAlert>}
 
-          {/* Security Notice */}
-          <div className={`flex gap-2.5 items-start p-3.5 rounded-[var(--radius-md)] border text-xs ${
-            theme === "light"
-              ? "bg-[var(--info)]/50 border-[var(--info)]/80 text-[var(--info)]"
-              : "bg-[var(--info)]/20 border-[var(--info)]/30 text-[var(--text-muted)]"
-          }`}>
-            <Icon path={ICON_PATHS.alert} className={`w-4 h-4 shrink-0 mt-0.5 ${theme === "light" ? "text-[var(--info)]" : "text-[var(--info)]"}`} />
-            <div>
-              <strong className={`font-semibold block mb-0.5 ${theme === "light" ? "text-[var(--info)]" : "text-[var(--text-secondary)]"}`}>
-                {t("share.securityNotice")}
-              </strong>
+          {/* Security note: a footnote in the page's own text colours, not a banner. */}
+          <p className="flex items-start gap-2 border-t border-[var(--border-subtle)] pt-3 text-xs text-[var(--text-muted)]">
+            <Icon path={ICON_PATHS.lock} className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span>
+              <span className="font-medium text-[var(--text-secondary)]">{t("share.securityNotice")}</span>{" "}
               {t("share.securityNoticeDesc")}
-            </div>
-          </div>
+            </span>
+          </p>
         </div>
       </main>
     );
@@ -678,28 +679,27 @@ export default function SharedSecretPage(props: { params: Promise<{ token: strin
             </form>
           )}
 
-          {state.kind === "gone" && (
-            <div className={`text-sm rounded-[var(--radius-md)] p-3 ${
-              theme === "light"
-                ? "bg-[var(--warning)] border border-[var(--warning)] text-[var(--warning)]"
-                : "bg-[var(--warning)]/10 border border-[var(--warning)]/25 text-[var(--warning)]"
-            }`}>
-              {t("share.expired")}
+          {state.kind === "gone" && <StatusAlert variant="warning">{t("share.expired")}</StatusAlert>}
+
+          {state.kind === "locked" && (
+            <div className="space-y-3">
+              <StatusAlert variant="warning">
+                {state.minutes > 0 ? t("share.tooMany", { minutes: String(state.minutes) }) : t("share.tooManyLater")}
+              </StatusAlert>
+              <Button variant="secondary" loading={submitting} className="w-full" onClick={() => submit(passphrase || undefined)}>
+                {t("share.tryAgain")}
+              </Button>
             </div>
           )}
 
           {state.kind === "error" && (
-            <div className={`text-sm rounded-[var(--radius-md)] p-3 ${
-              theme === "light"
-                ? "bg-[var(--danger)] border border-[var(--danger)] text-[var(--danger)]"
-                : "bg-[var(--danger)]/10 border border-[var(--danger)]/25 text-[var(--danger)]"
-            }`}>
+            <StatusAlert variant="error">
               {state.message.startsWith("share.requestFailed:")
                 ? t("share.requestFailed", { status: state.message.split(":")[1] })
                 : state.message.startsWith("share.")
                 ? t(state.message)
                 : state.message}
-            </div>
+            </StatusAlert>
           )}
         </Card>
       </div>

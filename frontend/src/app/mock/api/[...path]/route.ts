@@ -16,11 +16,14 @@ import type {
   Offering, ServiceRequest, RequestEvent, RequestStatus, CatalogHit, AssetGrantsInput,
   Host, Service, DNSRecord, Project, ApiCatalog, ExternalTool, Database, OSUpdateRun, OSUpdateResult, ReleaseReport, RiskWarning, WebRoute,
   VulnFinding, DependencyDetail, DependencyGroup,
+  ShareBundleView, ShareBundleAccessEntry, ShareFile, ShareSubmission, SubmissionReceipt, SubmissionStatus,
+  ShareItemInput, IssuesSelector, BundleBacklog,
 } from "@/lib/types";
 import {
   db, resetDB, currentUser, switchUser, requestVisible, abilitiesForRequest,
-  hydrateRequest, paginate,
+  hydrateRequest, paginate, projectResponsible, projectVisible,
 } from "@/mocks/db";
+import { sharedBacklog, backlogStatusesValid } from "@/mocks/scope";
 
 export const dynamic = "force-dynamic";
 
@@ -227,6 +230,58 @@ function notFound(error: string): Response {
 async function readJSON<T>(request: NextRequest): Promise<T> {
   return (await request.json().catch(() => ({}))) as T;
 }
+
+// ── Share files (templates out, workbooks back) ─────────────────────────
+type MockBundle = (typeof db.shareBundles)[number];
+
+/** A bundle as the API lists it: no token or passphrase, its received files counted. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+function bundleView({ token, passphrase, ...b }: MockBundle): ShareBundleView {
+  const received = db.shareSubmissions.filter((s) => s.bundle_id === b.id).map((s) => s.received_at).sort();
+  return { ...b, submission_count: received.length, last_submission_at: received.at(-1) };
+}
+
+/** What the guest sees of a file it sent: never its status. */
+const receipt = ({ id, filename, size_bytes, sha256, note, received_at }: ShareSubmission): SubmissionReceipt =>
+  ({ id, filename, size_bytes, sha256, note, received_at });
+
+const nextId = (rows: { id: number }[]) => Math.max(0, ...rows.map((r) => r.id)) + 1;
+
+/** A stored file as a download. ponytail: the mock keeps no content, so a stub goes out under the real name. */
+const attachment = (name: string) => new Response(`mock: ${name}\n`, {
+  headers: { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${name}"`, "Cache-Control": "no-store" },
+});
+
+const sha256Hex = async (f: File) =>
+  Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await f.arrayBuffer())), (x) => x.toString(16).padStart(2, "0")).join("");
+
+function logShare(bundle_id: number, action: ShareBundleAccessEntry["action"], detail: string, who: { actor_name?: string; remote_ip?: string; used_passphrase?: boolean }) {
+  db.shareAccessLog.push({ bundle_id, accessed_at: new Date().toISOString(), remote_ip: who.remote_ip ?? "", user_agent: "", used_passphrase: !!who.used_passphrase, action, detail, actor_name: who.actor_name });
+}
+
+// ── A project's backlog on a share link ─────────────────────────────────
+const BAD_STATUSES = "statuses must be backlog, todo, in_progress, review or done";
+
+/** A project's board as a link with this filter shows it; null when the project is gone.
+ *  ponytail: no 500-item cap here (truncated is never set) — the seeded board has nine. */
+function backlogOf(projectId: number, sel: IssuesSelector): BundleBacklog | null {
+  const project = db.projects.find((x) => x.id === projectId);
+  return project ? { project: project.name, issues: sharedBacklog(db.issues, db.users, projectId, sel) } : null;
+}
+
+/** An "issues" item as a link stores it — the project's name as its label, the
+ *  filter as its selector — or the refusal: 404 for a project the persona
+ *  can't see, 400 for a column the board doesn't have. */
+function backlogItem(i: ShareItemInput): MockBundle["items"][number] | Response {
+  const project = db.projects.find((x) => x.id === i.ref_id);
+  if (!project || !projectVisible(project.id)) return notFound("share bundle item not found");
+  if (!backlogStatusesValid(i.issues?.statuses)) return json({ error: BAD_STATUSES }, 400);
+  return { type: "issues", ref_id: project.id, label: project.name, selector: JSON.stringify(i.issues ?? {}) };
+}
+
+// Wrong passphrases per bundle: the tenth locks the link for 15 minutes (429).
+// ponytail: module memory, not reset by __reset.
+const mockPassFails = new Map<number, { n: number; until: number }>();
 
 // ── CatalogHit builders (GET /api/catalog/search) ───────────────────────
 
@@ -518,16 +573,70 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
   // ── Contacts + share bundles (the /shares page) ─────────────────────
   // Mirrors internal/vault/bundle.go: admins see and act on every bundle, the
   // rest only on their own (others 404); reveal/revoke-all are admin-only.
-  // ponytail: no create here — that form talks to the real backend. Edit
-  // (details, items, validity) is mocked so /shares can be exercised.
+  // ponytail: create resolves file and backlog items only (other types keep
+  // their id as the label) — enough for the project's "Novo envio" and
+  // "Compartilhar backlog"; the other share forms talk to the real backend.
+  // Edit (details, items, validity) is mocked so /shares can be exercised.
   if (method === "GET" && p === "contacts") return json(paginate(db.contacts, qs.get("page"), qs.get("per_page")));
-  // Public redeem (the /share/{token} guest page). ponytail: resolves secret
-  // items only, each as a Keycloak API key with its scopes; api docs and wiki
-  // stay empty here.
-  if (method === "GET" && segs[0] === "share-bundle" && segs.length === 2) {
+  // Public routes of the /share/{token} guest page. The passphrase rides
+  // percent-encoded in X-Share-Passphrase, never in the URL.
+  if (segs[0] === "share-bundle" && segs.length >= 2) {
     const b = db.shareBundles.find((x) => x.token === segs[1]);
     if (!b || b.revoked_at || b.deleted_at) return notFound("share bundle not found");
-    if (b.passphrase && qs.get("passphrase") !== b.passphrase) return json({ error: "passphrase required or incorrect" }, 401);
+    const guest = { remote_ip: "127.0.0.1", used_passphrase: !!b.passphrase };
+    const fails = mockPassFails.get(b.id) ?? { n: 0, until: 0 };
+    if (fails.until > Date.now()) {
+      return Response.json({ error: "too many requests; try again later" }, { status: 429, headers: { "Retry-After": String(Math.ceil((fails.until - Date.now()) / 1000)) } });
+    }
+    const pass = decodeURIComponent(request.headers.get("x-share-passphrase") ?? "");
+    if (b.passphrase && pass !== b.passphrase) {
+      // ponytail: only a typed passphrase counts here; the real API also counts the page's first, empty try.
+      if (pass) {
+        mockPassFails.set(b.id, ++fails.n >= 10 ? { n: 0, until: Date.now() + 15 * 60_000 } : fails);
+        logShare(b.id, "denied", "passphrase", { remote_ip: guest.remote_ip });
+      }
+      return json({ error: "passphrase required or incorrect" }, 401);
+    }
+    const files = b.items.filter((it) => it.type === "file").flatMap((it) => db.shareFiles.filter((f) => f.id === it.ref_id));
+    if (method === "GET" && segs[2] === "files" && segs.length === 4) {
+      const f = files.find((x) => x.id === Number(segs[3]));
+      if (!f) return notFound("share bundle not found");
+      logShare(b.id, "file_download", f.filename, guest);
+      return attachment(f.filename);
+    }
+    if (segs[2] === "submissions" && segs.length === 3) {
+      const sent = db.shareSubmissions.filter((s) => s.bundle_id === b.id);
+      if (method === "GET") {
+        return json(paginate(sent.sort((x, y) => y.received_at.localeCompare(x.received_at)).map(receipt), qs.get("page"), qs.get("per_page")));
+      }
+      if (method === "POST") {
+        if (!b.accepts_uploads) return notFound("share bundle not found");
+        const form = await request.formData();
+        const file = form.get("file");
+        if (!(file instanceof File)) return json({ error: "missing file" }, 400);
+        const refuse = (status: number, code: string, error: string) => json({ error, code }, status);
+        if (file.size > b.upload_max_bytes) return refuse(413, "too_large", "file too large");
+        // ponytail: no workbook is parsed here — the file's name stands in for
+        // its content ("macro" and "vinculo" in it trigger those refusals).
+        if (!/\.xlsx$/i.test(file.name)) return refuse(400, "not_xlsx", "only .xlsx workbooks are accepted");
+        if (/macro/i.test(file.name)) return refuse(400, "has_macros", "the workbook contains macros");
+        if (/vinculo/i.test(file.name)) return refuse(400, "has_external_links", "the workbook links to other files");
+        if (sent.length >= b.upload_max_files) return refuse(409, "limit_reached", "this link has received all the files it accepts");
+        const now = Date.now();
+        const row: (typeof sent)[number] = {
+          bundle_id: b.id, id: nextId(db.shareSubmissions), filename: file.name, size_bytes: file.size, sha256: await sha256Hex(file),
+          note: String(form.get("note") ?? "").trim().slice(0, 500), received_at: new Date(now).toISOString(), remote_ip: guest.remote_ip,
+          status: "received", status_note: "", purge_after: new Date(now + 60 * 86_400_000).toISOString(), purged: false,
+        };
+        db.shareSubmissions.push(row);
+        logShare(b.id, "upload", row.filename, guest);
+        return json(receipt(row), 201);
+      }
+    }
+    if (method !== "GET" || segs.length !== 2) return notFound("share bundle not found");
+    // The redeem itself. ponytail: resolves secret items (each as a Keycloak
+    // API key with its scopes), files and backlogs (read now, like the real
+    // one); api docs and wiki stay empty here.
     const secrets = b.items.filter((it) => it.type === "secret").map((it) => ({
       name: it.label,
       type: "api_key",
@@ -546,15 +655,111 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
         ],
       },
     }));
-    return json({ title: b.title, description: b.description, secrets, api_docs: [], wiki: [] });
+    return json({
+      title: b.title, description: b.description, secrets, api_docs: [], wiki: [],
+      files: files.map((f) => ({ id: f.id, name: f.filename, size_bytes: f.size_bytes })),
+      backlogs: b.items.filter((it) => it.type === "issues").flatMap((it) => backlogOf(it.ref_id, JSON.parse(it.selector || "{}")) ?? []),
+      accepts_uploads: b.accepts_uploads, upload_max_files: b.upload_max_files || undefined, upload_max_bytes: b.upload_max_bytes || undefined,
+    });
+  }
+  // Files kept for share links: a project's template set, for editors on its
+  // responsible side (404 for the rest). ponytail: project files only — the
+  // real API also keeps a caller's own project-less files.
+  if (segs[0] === "share-files") {
+    const actor = currentUser();
+    if (actor.role === "viewer") return json({ error: "forbidden" }, 403);
+    if (method === "POST" && segs.length === 1) {
+      const form = await request.formData();
+      const file = form.get("file");
+      const projectId = Number(form.get("project_id") ?? 0);
+      if (!(file instanceof File) || !file.name || !file.size) return json({ error: "the file needs a name and some content" }, 400);
+      if (file.size > 20 << 20) return json({ error: "file too large" }, 400);
+      if (!projectResponsible(projectId)) return notFound("project not found");
+      const row: ShareFile = {
+        id: nextId(db.shareFiles), project_id: projectId, filename: file.name, size_bytes: file.size, sha256: await sha256Hex(file),
+        content_type: file.type, created_by_name: actor.display_name, created_at: new Date().toISOString(),
+      };
+      db.shareFiles.push(row);
+      return json(row, 201);
+    }
+    if (method === "GET" && segs.length === 1) {
+      const projectId = Number(qs.get("project_id") ?? 0);
+      if (!projectResponsible(projectId)) return notFound("project not found");
+      return json(paginate(db.shareFiles.filter((f) => f.project_id === projectId), qs.get("page"), qs.get("per_page")));
+    }
+    const f = db.shareFiles.find((x) => x.id === Number(segs[1]) && x.project_id != null && projectResponsible(x.project_id));
+    if (!f) return notFound("share file not found");
+    if (method === "GET" && segs[2] === "download") return attachment(f.filename);
+    if (method === "DELETE" && segs.length === 2) {
+      db.shareFiles.splice(db.shareFiles.indexOf(f), 1);
+      // The file drops out of every link that carried it.
+      for (const b of db.shareBundles) b.items = b.items.filter((it) => !(it.type === "file" && it.ref_id === f.id));
+      return new Response(null, { status: 204 });
+    }
+  }
+  // The owner's preview of a project's backlog: what a link with this filter
+  // shows a guest right now. Any role that sees the project (404 otherwise).
+  if (method === "GET" && segs[0] === "projects" && segs.length === 3 && segs[2] === "share-backlog") {
+    const projectId = Number(segs[1]);
+    const sel: IssuesSelector = { statuses: (qs.get("statuses") ?? "").split(",").filter(Boolean), assignees: ["true", "1"].includes(qs.get("assignees") ?? "") };
+    if (!backlogStatusesValid(sel.statuses)) return json({ error: BAD_STATUSES }, 400);
+    const backlog = projectVisible(projectId) ? backlogOf(projectId, sel) : null;
+    return backlog ? json(backlog) : notFound("project not found");
+  }
+  // The project's board itself (its Acompanhamento tab). ponytail: read-only — the board's writes are not mocked.
+  if (method === "GET" && segs[0] === "projects" && segs.length === 3 && segs[2] === "issues") {
+    return json(paginate(db.issues.filter((i) => i.project_id === Number(segs[1])), qs.get("page"), qs.get("per_page")));
+  }
+  // Every link tied to the project, whoever created it — for its responsible side only.
+  if (method === "GET" && segs[0] === "projects" && segs.length === 3 && segs[2] === "share-bundles") {
+    const projectId = Number(segs[1]);
+    if (!projectResponsible(projectId)) return notFound("project not found");
+    return json(paginate(db.shareBundles.filter((b) => b.project_id === projectId).map(bundleView), qs.get("page"), qs.get("per_page")));
   }
   if (segs[0] === "share-bundles") {
     const actor = currentUser();
     const admin = actor.role === "admin";
     const mine = db.shareBundles.filter((b) => admin || b.created_by === actor.id);
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const view = ({ token, passphrase, ...b }: (typeof db.shareBundles)[number]) => b;
-    if (method === "GET" && segs.length === 1) return json(paginate(mine.map(view), qs.get("page"), qs.get("per_page")));
+    if (method === "GET" && segs.length === 1) return json(paginate(mine.map(bundleView), qs.get("page"), qs.get("per_page")));
+    if (method === "POST" && segs.length === 1) {
+      const body = await readJSON<{
+        title?: string; description?: string; ttl_seconds?: number; passphrase?: string; recipient_contact_id?: number | null; recipient_label?: string;
+        accepts_uploads?: boolean; upload_max_files?: number; upload_max_bytes?: number; project_id?: number;
+        items?: ShareItemInput[];
+      }>(request);
+      const items = body.items ?? [];
+      if (!items.length && !body.accepts_uploads) return json({ error: "a share bundle must contain at least one item" }, 400);
+      if (body.accepts_uploads && actor.role === "viewer") return json({ error: "forbidden" }, 403);
+      if (body.project_id != null && !projectResponsible(body.project_id)) return notFound("project not found");
+      const stored: MockBundle["items"] = [];
+      for (const i of items) {
+        const item = i.type === "issues" ? backlogItem(i) : {
+          type: i.type, ref_id: i.ref_id ?? 0, ref_key: i.ref_key,
+          label: (i.type === "file" && db.shareFiles.find((f) => f.id === i.ref_id)?.filename) || i.ref_key || `#${i.ref_id}`,
+        };
+        if (item instanceof Response) return item;
+        stored.push(item);
+      }
+      // A link that accepts files always has a passphrase: generated when none
+      // is sent, and answered this once (four groups of four, like the real one).
+      const generated = body.accepts_uploads && !body.passphrase ? "k7mq-x2wd-9rtn-b4hp" : "";
+      const passphrase = body.passphrase || generated;
+      const contact = db.contacts.find((c) => c.id === body.recipient_contact_id);
+      const id = nextId(db.shareBundles);
+      const ttl = body.ttl_seconds ?? 86400;
+      const row: MockBundle = {
+        id, title: body.title?.trim() ?? "", description: body.description ?? "", created_at: new Date().toISOString(),
+        expires_at: ttl < 0 ? null : new Date(Date.now() + ttl * 1000).toISOString(), max_views: null, view_count: 0,
+        created_by: actor.id, created_by_name: actor.display_name, revoked_at: null, deleted_at: null, has_passphrase: !!passphrase, recoverable: true,
+        recipient_contact_id: contact?.id ?? null, recipient_name: contact?.name ?? "", recipient_label: body.recipient_label?.trim() ?? "",
+        accepts_uploads: !!body.accepts_uploads, upload_max_files: body.accepts_uploads ? body.upload_max_files || 10 : 0,
+        upload_max_bytes: body.accepts_uploads ? body.upload_max_bytes || 5 << 20 : 0, project_id: body.project_id, submission_count: 0,
+        items: stored,
+        token: `mock-token-${id}`, passphrase: passphrase || undefined,
+      };
+      db.shareBundles.push(row);
+      return json({ ...bundleView(row), token: row.token, url: `/share/${row.token}`, passphrase: generated }, 201);
+    }
     if (method === "POST" && p === "share-bundles/revoke-all") {
       if (!admin) return json({ error: "forbidden" }, 403);
       const now = new Date().toISOString();
@@ -562,17 +767,58 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
       live.forEach((b) => { b.revoked_at = now; });
       return json({ revoked: live.length });
     }
-    const b = mine.find((x) => x.id === Number(segs[1]));
-    if (!b) return notFound("share bundle not found");
+    const b = db.shareBundles.find((x) => x.id === Number(segs[1]));
+    const owns = !!b && mine.includes(b);
+    // What a link received and its access log are also read by the responsible
+    // side of its project; everything else is the owner's (or an admin's).
+    if (!b || !(owns || (b.project_id != null && projectResponsible(b.project_id)))) return notFound("share bundle not found");
+    if (segs[2] === "submissions") {
+      const subs = db.shareSubmissions.filter((x) => x.bundle_id === b.id);
+      if (method === "GET" && segs.length === 3) {
+        return json(paginate(subs.sort((x, y) => y.received_at.localeCompare(x.received_at)), qs.get("page"), qs.get("per_page")));
+      }
+      const s = subs.find((x) => x.id === Number(segs[3]));
+      if (!s) return notFound("submission not found");
+      const who = { actor_name: actor.display_name };
+      if (method === "GET" && segs[4] === "download") {
+        if (s.purged) return json({ error: "this file's content was purged" }, 410);
+        // A file nobody had touched becomes "downloaded".
+        if (s.status === "received") Object.assign(s, { status: "downloaded", status_by_name: actor.display_name, status_at: new Date().toISOString() });
+        logShare(b.id, "submission_download", s.filename, who);
+        return attachment(s.filename);
+      }
+      if (method === "PATCH" && segs.length === 4) {
+        const body = await readJSON<{ status?: SubmissionStatus; note?: string }>(request);
+        if (!["received", "downloaded", "processed", "rejected"].includes(body.status ?? "")) {
+          return json({ error: "status must be received, downloaded, processed or rejected" }, 400);
+        }
+        Object.assign(s, { status: body.status, status_note: body.note ?? "", status_by_name: actor.display_name, status_at: new Date().toISOString() });
+        logShare(b.id, "submission_status", `${s.filename}: ${s.status}`, who);
+        return json(s);
+      }
+      if (method === "DELETE" && segs.length === 4) {
+        // The project's side reads; only the owner or an admin destroys.
+        if (!owns) return notFound("share bundle not found");
+        s.purged = true;
+        logShare(b.id, "submission_purge", s.filename, who);
+        return new Response(null, { status: 204 });
+      }
+    }
+    if (method === "GET" && segs[2] === "access-log") {
+      const rows = db.shareAccessLog.filter((e) => e.bundle_id === b.id).sort((x, y) => y.accessed_at.localeCompare(x.accessed_at));
+      return json(paginate(rows, qs.get("page"), qs.get("per_page")));
+    }
+    if (!owns) return notFound("share bundle not found");
     if (method === "PATCH" && segs.length === 2) {
       const body = await readJSON<{ ttl_seconds?: number; max_views?: number | null }>(request);
       const ttl = body.ttl_seconds ?? 86400;
       Object.assign(b, { revoked_at: null, deleted_at: null, expires_at: ttl < 0 ? null : new Date(Date.now() + ttl * 1000).toISOString() });
       if (body.max_views !== undefined) b.max_views = body.max_views && body.max_views > 0 ? body.max_views : null;
-      return json(view(b));
+      return json(bundleView(b));
     }
     if (method === "PUT" && segs[2] === "details") {
       const body = await readJSON<{ title?: string; description?: string; recipient_contact_id?: number; recipient_label?: string; passphrase?: string }>(request);
+      if (body.passphrase === "" && b.accepts_uploads) return json({ error: "a link that accepts files needs a passphrase" }, 400);
       if (body.title !== undefined) b.title = body.title.trim();
       if (body.description !== undefined) b.description = body.description;
       if (body.recipient_label !== undefined) b.recipient_label = body.recipient_label.trim();
@@ -586,25 +832,29 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
         b.passphrase = body.passphrase || undefined;
         b.has_passphrase = !!body.passphrase;
       }
-      return json(view(b));
+      return json(bundleView(b));
     }
     if (method === "PUT" && segs[2] === "items") {
-      const body = await readJSON<{ items: { type: string; ref_id?: number; ref_key?: string; selector?: unknown }[] }>(request);
-      if (!body.items?.length) return json({ error: "a share bundle must contain at least one item" }, 400);
+      const body = await readJSON<{ items?: ShareItemInput[] }>(request);
+      if (!body.items?.length && !b.accepts_uploads) return json({ error: "a share bundle must contain at least one item" }, 400);
       const old = new Map(b.items.map((i) => [`${i.type}:${i.ref_id}:${i.ref_key ?? ""}`, i]));
-      b.items = body.items.map((i) => old.get(`${i.type}:${i.ref_id ?? 0}:${i.ref_key ?? ""}`) ?? {
-        type: i.type as (typeof b.items)[number]["type"], ref_id: i.ref_id ?? 0, ref_key: i.ref_key, label: i.ref_key ?? `#${i.ref_id}`,
-        selector: i.selector ? JSON.stringify(i.selector) : undefined,
-      });
-      return json(view(b));
+      const next: MockBundle["items"] = [];
+      for (const i of body.items ?? []) {
+        // A backlog is always rebuilt: the request carries its filter, which may have changed.
+        const item = i.type === "issues" ? backlogItem(i) : old.get(`${i.type}:${i.ref_id ?? 0}:${i.ref_key ?? ""}`) ?? {
+          type: i.type, ref_id: i.ref_id ?? 0, ref_key: i.ref_key, label: i.ref_key ?? `#${i.ref_id}`,
+          selector: i.selector ? JSON.stringify(i.selector) : undefined,
+        };
+        // Nothing is stored unless every item was accepted.
+        if (item instanceof Response) return item;
+        next.push(item);
+      }
+      b.items = next;
+      return json(bundleView(b));
     }
     if (method === "DELETE" && segs.length === 2) {
       b.revoked_at = new Date().toISOString();
       return new Response(null, { status: 204 });
-    }
-    if (method === "GET" && segs[2] === "access-log") {
-      const rows = db.shareAccessLog.filter((e) => e.bundle_id === b.id).sort((x, y) => y.accessed_at.localeCompare(x.accessed_at));
-      return json(paginate(rows, qs.get("page"), qs.get("per_page")));
     }
     if (method === "POST" && segs[2] === "reveal") {
       if (!admin) return notFound("share bundle not found");
@@ -963,6 +1213,11 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
     return record ? json(mockCertScan(record)) : notFound("DNS record not found");
   }
   if (method === "GET" && p === "projects") return json(paginate(db.projects, qs.get("page"), qs.get("per_page")));
+  // ponytail: just enough of a project's detail for its page (and the Planilhas tab) to open.
+  if (method === "GET" && segs[0] === "projects" && segs.length === 2) {
+    const project = db.projects.find((x) => x.id === Number(segs[1]));
+    return project ? json({ project, tags: [], responsaveis: [], services: [], host_ids: [], dns_ids: [] }) : notFound("project not found");
+  }
   // ── Atlas databases ──────────────────────────────────────────────────
   if (segs[0] === "databases") {
     const live = () => db.databases.filter((d) => !d.deleted_at);

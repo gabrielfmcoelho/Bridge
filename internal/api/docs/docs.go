@@ -11761,6 +11761,124 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/projects/{id}/share-backlog": {
+            "get": {
+                "description": "Any role; the caller must see the project (404 otherwise). Exactly what a guest gets from a link carrying an \"issues\" item with this filter, read now: the board's items a person wrote (never the ones created from alerts or vulnerability findings), not archived, in the chosen columns, with title, description, status, priority and dates — and nothing else of the item. Use it before creating the link: the description is the specification the guest reads.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "share-bundles"
+                ],
+                "summary": "Preview a project's backlog as a share link shows it",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Project ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Board columns, comma-separated (backlog, todo, in_progress, review, done); empty = all but done",
+                        "name": "statuses",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Send assignee names",
+                        "name": "assignees",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/vault.BundleBacklog"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/projects/{id}/share-bundles": {
+            "get": {
+                "description": "Editor on the project's responsible side — an org unit holding the project's \"responsible\" grant is the caller's or below it — or admin; anyone else gets 404, including editors who see the project through its creator or global grant. Every link tied to the project, whoever created it, with what each received.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "share-bundles"
+                ],
+                "summary": "A project's share links",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Project ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page (1-based)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (max 200); omit for every row",
+                        "name": "per_page",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.ListEnvelope-vault_BundleView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/projects/{id}/wiki": {
             "get": {
                 "description": "Any role. Integration and link state come back as envelope flags and warning (e.g. \"no_collection_linked\"), not as errors.",
@@ -16025,7 +16143,7 @@ const docTemplate = `{
         },
         "/api/share-bundle/{token}": {
             "get": {
-                "description": "Public, no auth; the token is the capability. Returns the resolved contents, including decrypted secret payloads, and counts a view. usage holds, per shared Keycloak key, its own last-30-days requests from SigNoz (absent when SigNoz is off). Unknown, expired, revoked and exhausted links all answer 404; a missing or wrong passphrase answers 401. Sent with Cache-Control: no-store and Referrer-Policy: no-referrer.",
+                "description": "Public, no auth; the token is the capability. Returns the resolved contents, including decrypted secret payloads, and counts a view. \"files\" lists the files to download (GET .../files/{id}); \"backlogs\" holds each shared project board as it is now (items a person wrote, in board order, each with its markdown description); accepts_uploads says the guest may send .xlsx files back (POST .../submissions) within upload_max_files / upload_max_bytes. usage holds, per shared Keycloak key, its own last-30-days requests from SigNoz (absent when SigNoz is off). Unknown, expired, revoked and exhausted links all answer 404; a missing or wrong passphrase answers 401, and ten wrong ones lock the link for 15 minutes (429, like going past 60 requests a minute from one address). The passphrase goes percent-encoded in the X-Share-Passphrase header, never in the URL. Sent with Cache-Control: no-store and Referrer-Policy: no-referrer.",
                 "produces": [
                     "application/json"
                 ],
@@ -16043,9 +16161,9 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Passphrase, when the bundle has one",
-                        "name": "passphrase",
-                        "in": "query"
+                        "description": "Passphrase, percent-encoded, when the bundle has one",
+                        "name": "X-Share-Passphrase",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -16063,6 +16181,222 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/share-bundle/{token}/files/{itemId}": {
+            "get": {
+                "description": "Public, no auth; the token is the capability and the passphrase, when the bundle has one, goes percent-encoded in X-Share-Passphrase. itemId is a file's \"id\" in the redeemed \"files\". Same gates as redeeming (404 / 401), but it counts no view. Sent as an attachment; the download is logged by file name. 429 past the per-address or per-link limit.",
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "share-bundles"
+                ],
+                "summary": "Download a file from a share bundle",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Raw bundle token",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "File item ID",
+                        "name": "itemId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Passphrase, percent-encoded",
+                        "name": "X-Share-Passphrase",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/share-bundle/{token}/submissions": {
+            "get": {
+                "description": "Public, no auth; same gates as redeeming, counts no view. Name, size, SHA-256, note and time of each file this link received, newest first — never the content, nor what was done with it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "share-bundles"
+                ],
+                "summary": "List what was sent through a share bundle",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Raw bundle token",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Passphrase, percent-encoded",
+                        "name": "X-Share-Passphrase",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.ListEnvelope-vault_SubmissionReceipt"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Public, no auth; for a bundle that accepts files. Multipart \"file\" plus an optional \"note\". Only a plain .xlsx within the link's size cap, and as many files as the link accepts: refusals carry a \"code\" (not_xlsx, has_macros, has_external_links, too_large, limit_reached). The file is stored encrypted; the answer is the receipt, with the SHA-256 both sides can quote. The link's owner is mailed (once per burst). 404 for a bundle that takes no files.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "share-bundles"
+                ],
+                "summary": "Send a workbook back through a share bundle",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Raw bundle token",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Passphrase, percent-encoded",
+                        "name": "X-Share-Passphrase",
+                        "in": "header"
+                    },
+                    {
+                        "type": "file",
+                        "description": "The .xlsx workbook",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "A note for whoever receives it",
+                        "name": "note",
+                        "in": "formData"
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/vault.SubmissionReceipt"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/httpx.ErrorResponse"
                         }
@@ -16140,7 +16474,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Any role; the caller must be able to access every item (secrets must be personal). Answers the bundle metadata plus the raw \"token\" and its guest \"url\" (/share/{token}) — shown only here. ttl_seconds \u003c 0 means no expiry. 502 when a wiki item is requested but the wiki integration is unavailable.",
+                "description": "Any role; the caller must be able to access every item (secrets must be personal; a \"file\" item is a share file in the caller's reach; an \"issues\" item is the backlog of a project the caller sees — ref_id the project, \"issues\" its filter: {statuses: board columns, empty = all but done; assignees: send assignee names} — previewed with GET /api/projects/{id}/share-backlog). Answers the bundle metadata plus the raw \"token\" and its guest \"url\" (/share/{token}) — shown only here. ttl_seconds \u003c 0 means no expiry. accepts_uploads (editor) lets the guest send .xlsx files back, up to upload_max_files / upload_max_bytes (0 = 10 files of 5 MB; at most 50 of 20 MB); such a link may have no items, always has a passphrase of at least 12 characters — Bridge generates one when none is given and answers it once in \"passphrase\" — and needs object storage (503 without). project_id ties the link to a project on whose responsible side the caller is (404 otherwise); that side then reads the link and what it receives. 502 when a wiki item is requested but the wiki integration is unavailable.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16196,6 +16530,12 @@ const docTemplate = `{
                     },
                     "502": {
                         "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/httpx.ErrorResponse"
                         }
@@ -16411,7 +16751,7 @@ const docTemplate = `{
         },
         "/api/share-bundles/{id}/access-log": {
             "get": {
-                "description": "Any role; owner or admin (others get 404). Newest first. action \"redeem\" is an anonymous guest opening (time, best-effort IP, user agent, whether a passphrase was used); action \"reveal\" is an admin reading the link back (actor_name).",
+                "description": "Any role; owner, admin, or an editor on the responsible side of the link's project (others get 404). Newest first. action \"redeem\" is an anonymous guest opening (time, caller IP, user agent, whether a passphrase was used); \"denied\" a refused guest attempt (detail: passphrase, expired, revoked, max_views); \"reveal\" an admin reading the link back (actor_name); \"send\" a mail (sent_to); file_download, upload, submission_download, submission_status and submission_purge carry the file name in detail.",
                 "produces": [
                     "application/json"
                 ],
@@ -16470,7 +16810,7 @@ const docTemplate = `{
         },
         "/api/share-bundles/{id}/details": {
             "put": {
-                "description": "Any role; owner or admin (others get 404). Partial: an omitted field keeps its value. recipient_contact_id 0 clears the contact; passphrase \"\" removes it (a new one is hashed for redeem and stored encrypted for the admin reveal). Token/URL, items, expiry and view count are kept — items have PUT .../items, validity PATCH .../{id}.",
+                "description": "Any role; owner or admin (others get 404). Partial: an omitted field keeps its value. recipient_contact_id 0 clears the contact; passphrase \"\" removes it (400 on a link that accepts files, whose passphrase can only change to one of at least 12 characters; a new one is hashed for redeem and stored encrypted for the admin reveal). Token/URL, items, expiry and view count are kept — items have PUT .../items, validity PATCH .../{id}.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16659,7 +16999,7 @@ const docTemplate = `{
         },
         "/api/share-bundles/{id}/send": {
             "post": {
-                "description": "Any role; owner or admin (others get 404). Mails the link and its passphrase, one message per address, to \"emails\" or, when omitted, the recipient contact's email. Each address mailed is recorded in the access log (action \"send\"). Always 200 once sending starts, with a per-address {email, sent, error?}. 400 when no valid address; 409 when the link is not live or predates stored links; 503 when SMTP is not configured.",
+                "description": "Any role; owner or admin (others get 404). Mails the link and its passphrase — never the passphrase of a link that accepts files, which the sender passes on by another channel —, one message per address, to \"emails\" or, when omitted, the recipient contact's email. Each address mailed is recorded in the access log (action \"send\"). Always 200 once sending starts, with a per-address {email, sent, error?}. 400 when no valid address; 409 when the link is not live or predates stored links; 503 when SMTP is not configured.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16720,6 +17060,461 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/share-bundles/{id}/submissions": {
+            "get": {
+                "description": "The link's owner, an admin, or an editor on the responsible side of the link's project (others get 404). Newest first; a purged file keeps its row and fingerprint.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "share-bundles"
+                ],
+                "summary": "Files a share link received",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Bundle ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page (1-based)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (max 200); omit for every row",
+                        "name": "per_page",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.ListEnvelope-vault_Submission"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/share-bundles/{id}/submissions/{sid}": {
+            "delete": {
+                "description": "The link's owner or an admin (others get 404, the project's side included: it reads, it does not destroy). Deletes the content; the row and its fingerprint stay.",
+                "tags": [
+                    "share-bundles"
+                ],
+                "summary": "Purge a received file now",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Bundle ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Submission ID",
+                        "name": "sid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "Same callers as the list. status is received, downloaded, processed (imported: note holds e.g. the batch number) or rejected (returned for correction: note says why); the note is replaced with each change. \"processed\" starts the short retention: the content is purged 30 days later, and 60 days after receipt at the latest.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "share-bundles"
+                ],
+                "summary": "Record what was done with a received file",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Bundle ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Submission ID",
+                        "name": "sid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Status and note",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.submissionStatusRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/vault.Submission"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/share-bundles/{id}/submissions/{sid}/download": {
+            "get": {
+                "description": "Same callers as the list. Sent as an attachment; every download is written to the link's access log with the caller, and a file nobody had touched becomes \"downloaded\". 410 when the content was purged.",
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "share-bundles"
+                ],
+                "summary": "Download a file a share link received",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Bundle ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Submission ID",
+                        "name": "sid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "410": {
+                        "description": "Gone",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/share-files": {
+            "get": {
+                "description": "Editor. With project_id: that project's set, for its responsible side (404 otherwise). Without: the caller's own project-less files (an admin: everyone's).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "share-files"
+                ],
+                "summary": "List the files to hand out on share links",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Project",
+                        "name": "project_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.ListEnvelope-vault_ShareFile"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Editor. Multipart \"file\" (any type, up to 20 MB), stored encrypted in object storage. With \"project_id\" it joins that project's set and the caller must be on the project's responsible side (404 otherwise); without, it is the caller's own. 503 when object storage (MinIO) is not configured.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "share-files"
+                ],
+                "summary": "Add a file to hand out on share links",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "The file",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Project whose set it joins",
+                        "name": "project_id",
+                        "in": "formData"
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/vault.ShareFile"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/share-files/{id}": {
+            "delete": {
+                "description": "Editor; same reach as the download (404 otherwise). The content is deleted and the file drops out of every link that carried it.",
+                "tags": [
+                    "share-files"
+                ],
+                "summary": "Delete a file kept for share links",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "File ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/share-files/{id}/download": {
+            "get": {
+                "description": "Editor; the file must be in the caller's reach (own, or of a project on whose responsible side they are), else 404. Sent as an attachment.",
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "share-files"
+                ],
+                "summary": "Download a file kept for share links",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "File ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/httpx.ErrorResponse"
                         }
@@ -21732,6 +22527,48 @@ const docTemplate = `{
                 }
             }
         },
+        "api.ListEnvelope-vault_ShareFile": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/vault.ShareFile"
+                    }
+                },
+                "meta": {
+                    "$ref": "#/definitions/api.Meta"
+                }
+            }
+        },
+        "api.ListEnvelope-vault_Submission": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/vault.Submission"
+                    }
+                },
+                "meta": {
+                    "$ref": "#/definitions/api.Meta"
+                }
+            }
+        },
+        "api.ListEnvelope-vault_SubmissionReceipt": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/vault.SubmissionReceipt"
+                    }
+                },
+                "meta": {
+                    "$ref": "#/definitions/api.Meta"
+                }
+            }
+        },
         "api.Meta": {
             "type": "object",
             "properties": {
@@ -22450,6 +23287,10 @@ const docTemplate = `{
         "api.createBundleRequest": {
             "type": "object",
             "properties": {
+                "accepts_uploads": {
+                    "description": "AcceptsUploads lets the guest send .xlsx files back, within the two caps\n(0 = defaults). ProjectID ties the link to a project.",
+                    "type": "boolean"
+                },
                 "description": {
                     "type": "string"
                 },
@@ -22465,6 +23306,9 @@ const docTemplate = `{
                 "passphrase": {
                     "type": "string"
                 },
+                "project_id": {
+                    "type": "integer"
+                },
                 "recipient_contact_id": {
                     "description": "Who the link is for: a contact id, or free text. Both optional.",
                     "type": "integer"
@@ -22476,6 +23320,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "ttl_seconds": {
+                    "type": "integer"
+                },
+                "upload_max_bytes": {
+                    "type": "integer"
+                },
+                "upload_max_files": {
                     "type": "integer"
                 }
             }
@@ -25470,14 +26320,30 @@ const docTemplate = `{
         "api.sharePayload": {
             "type": "object",
             "properties": {
+                "accepts_uploads": {
+                    "description": "AcceptsUploads: the guest may send .xlsx files back, within the caps.",
+                    "type": "boolean"
+                },
                 "api_docs": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/vault.BundleAPIDocItem"
                     }
                 },
+                "backlogs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/vault.BundleBacklog"
+                    }
+                },
                 "description": {
                     "type": "string"
+                },
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/vault.BundleFileItem"
+                    }
                 },
                 "secrets": {
                     "type": "array",
@@ -25487,6 +26353,12 @@ const docTemplate = `{
                 },
                 "title": {
                     "type": "string"
+                },
+                "upload_max_bytes": {
+                    "type": "integer"
+                },
+                "upload_max_files": {
+                    "type": "integer"
                 },
                 "usage": {
                     "type": "array",
@@ -25637,6 +26509,18 @@ const docTemplate = `{
                 },
                 "method": {
                     "description": "\"password\" or \"key\"",
+                    "type": "string"
+                }
+            }
+        },
+        "api.submissionStatusRequest": {
+            "type": "object",
+            "properties": {
+                "note": {
+                    "description": "Note belongs to the status: the import batch for \"processed\", the reason\nfor \"rejected\". Each status change replaces it.",
+                    "type": "string"
+                },
+                "status": {
                     "type": "string"
                 }
             }
@@ -31236,6 +32120,9 @@ const docTemplate = `{
                 "actor_name": {
                     "type": "string"
                 },
+                "detail": {
+                    "type": "string"
+                },
                 "remote_ip": {
                     "type": "string"
                 },
@@ -31251,9 +32138,87 @@ const docTemplate = `{
                 }
             }
         },
+        "vault.BundleBacklog": {
+            "type": "object",
+            "properties": {
+                "issues": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/vault.BundleIssue"
+                    }
+                },
+                "project": {
+                    "type": "string"
+                },
+                "truncated": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "vault.BundleFileItem": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "vault.BundleIssue": {
+            "type": "object",
+            "properties": {
+                "assignees": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "description": {
+                    "description": "markdown: the item's specification",
+                    "type": "string"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "expected_end_date": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "priority": {
+                    "type": "string"
+                },
+                "start_date": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
         "vault.BundleItemInput": {
             "type": "object",
             "properties": {
+                "issues": {
+                    "description": "Issues is the filter of an \"issues\" item (a project's backlog): which\nboard columns, and whether assignee names go along. nil = the defaults.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/vault.IssuesSelector"
+                        }
+                    ]
+                },
                 "ref_id": {
                     "type": "integer"
                 },
@@ -31282,7 +32247,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "selector": {
-                    "description": "raw JSON for api_doc",
+                    "description": "raw JSON: an api_doc's selector, an issues item's filter",
                     "type": "string"
                 },
                 "type": {
@@ -31355,6 +32320,10 @@ const docTemplate = `{
         "vault.BundleView": {
             "type": "object",
             "properties": {
+                "accepts_uploads": {
+                    "description": "File exchange: whether the guest may send files back and within which\ncaps, the project the link belongs to, and what has arrived so far.",
+                    "type": "boolean"
+                },
                 "created_at": {
                     "type": "string"
                 },
@@ -31390,7 +32359,13 @@ const docTemplate = `{
                     "description": "last guest redemption",
                     "type": "string"
                 },
+                "last_submission_at": {
+                    "type": "string"
+                },
                 "max_views": {
+                    "type": "integer"
+                },
+                "project_id": {
                     "type": "integer"
                 },
                 "recipient_contact_id": {
@@ -31414,8 +32389,17 @@ const docTemplate = `{
                 "revoked_at": {
                     "type": "string"
                 },
+                "submission_count": {
+                    "type": "integer"
+                },
                 "title": {
                     "type": "string"
+                },
+                "upload_max_bytes": {
+                    "type": "integer"
+                },
+                "upload_max_files": {
+                    "type": "integer"
                 },
                 "view_count": {
                     "type": "integer"
@@ -31536,6 +32520,20 @@ const docTemplate = `{
                 }
             }
         },
+        "vault.IssuesSelector": {
+            "type": "object",
+            "properties": {
+                "assignees": {
+                    "type": "boolean"
+                },
+                "statuses": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "vault.SecretView": {
             "type": "object",
             "properties": {
@@ -31615,6 +32613,103 @@ const docTemplate = `{
                 },
                 "visibility": {
                     "$ref": "#/definitions/models.SecretVisibility"
+                }
+            }
+        },
+        "vault.ShareFile": {
+            "type": "object",
+            "properties": {
+                "content_type": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by_name": {
+                    "type": "string"
+                },
+                "filename": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "project_id": {
+                    "type": "integer"
+                },
+                "sha256": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "vault.Submission": {
+            "type": "object",
+            "properties": {
+                "filename": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "purge_after": {
+                    "type": "string"
+                },
+                "purged": {
+                    "description": "Purged: the content is gone; the record and fingerprint remain.",
+                    "type": "boolean"
+                },
+                "received_at": {
+                    "type": "string"
+                },
+                "remote_ip": {
+                    "type": "string"
+                },
+                "sha256": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "status_at": {
+                    "type": "string"
+                },
+                "status_by_name": {
+                    "type": "string"
+                },
+                "status_note": {
+                    "type": "string"
+                }
+            }
+        },
+        "vault.SubmissionReceipt": {
+            "type": "object",
+            "properties": {
+                "filename": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "received_at": {
+                    "type": "string"
+                },
+                "sha256": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
                 }
             }
         }

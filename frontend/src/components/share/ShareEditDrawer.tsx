@@ -19,11 +19,13 @@ import Icon from "@/components/ui/Icon";
 import RecipientField, { type Recipient } from "@/components/share/RecipientField";
 import { WikiPickerNodes } from "@/components/atlas/apis/ShareBundleModal";
 import { ICON_PATHS } from "@/lib/icon-paths";
+import { itemGroup, itemInput } from "@/lib/shareBundles";
+import { useIssuesFilterText } from "@/components/share/useIssuesFilterText";
+import type { ShareItemInput } from "@/lib/types";
 
-type ItemType = "secret" | "api_doc" | "wiki_doc" | "wiki_collection";
-type Selector = { mode: string; op_keys?: string[]; tags?: string[] };
-/** One item as the edit holds it; label is for display only. */
-type Item = { type: ItemType; ref_id?: number; ref_key?: string; selector?: Selector; label: string };
+type ItemType = ShareBundleView["items"][number]["type"];
+/** One item as the edit holds it (an API with its selector, a backlog with its filter); label is for display only. */
+type Item = ShareItemInput & { label: string };
 
 const itemKey = (i: Item) => `${i.type}:${i.ref_id ?? 0}:${i.ref_key ?? ""}`;
 
@@ -54,15 +56,8 @@ function EditForm({ bundle, onClose }: { bundle: ShareBundleView; onClose: () =>
   const [passphrase, setPassphrase] = useState("");
   const [expiry, setExpiry] = useState("keep"); // "keep" | "never" | "<days>"
   const [maxViews, setMaxViews] = useState(bundle.max_views != null ? String(bundle.max_views) : "");
-  const [items, setItems] = useState<Item[]>(() =>
-    bundle.items.map((i) => ({
-      type: i.type,
-      ref_id: i.ref_id || undefined,
-      ref_key: i.ref_key || undefined,
-      selector: i.selector ? (JSON.parse(i.selector) as Selector) : undefined,
-      label: i.label,
-    })),
-  );
+  const [items, setItems] = useState<Item[]>(() => bundle.items.map((i) => ({ ...itemInput(i), label: i.label })));
+  const filterText = useIssuesFilterText();
   const [addSecret, setAddSecret] = useState("");
   const [addApi, setAddApi] = useState("");
   const [error, setError] = useState("");
@@ -96,12 +91,12 @@ function EditForm({ bundle, onClose }: { bundle: ShareBundleView; onClose: () =>
     else add(i);
   };
 
-  const groupLabel = (type: ItemType) =>
-    t(type === "secret" ? "shares.group.secret" : type === "api_doc" ? "shares.group.api" : "shares.group.wiki");
+  const groupLabel = (type: ItemType) => t(`shares.group.${itemGroup({ type })}`);
 
   async function save() {
     setError("");
-    if (items.length === 0) return setError(t("shares.edit.needItem"));
+    // A link that accepts files may carry nothing.
+    if (items.length === 0 && !bundle.accepts_uploads) return setError(t("shares.edit.needItem"));
     if (passMode === "set" && passphrase.trim() === "") return setError(t("shares.edit.needPassphrase"));
     const mv = maxViews.trim() === "" ? null : Number(maxViews);
     if (mv !== null && (!Number.isInteger(mv) || mv < 1)) return setError(t("shares.edit.badMaxViews"));
@@ -133,7 +128,7 @@ function EditForm({ bundle, onClose }: { bundle: ShareBundleView; onClose: () =>
       if (itemsChanged) {
         await shareBundlesAPI.updateItems(
           bundle.id,
-          items.map((i) => ({ type: i.type, ref_id: i.ref_id, ref_key: i.ref_key, selector: i.selector })),
+          items.map((i) => ({ type: i.type, ref_id: i.ref_id, ref_key: i.ref_key, selector: i.selector, issues: i.issues })),
         );
       }
       if (ttl !== undefined) await shareBundlesAPI.renew(bundle.id, { ttl_seconds: ttl, ...(viewsChanged ? { max_views: mv } : {}) });
@@ -177,9 +172,11 @@ function EditForm({ bundle, onClose }: { bundle: ShareBundleView; onClose: () =>
               options={[
                 { value: "keep", label: t(bundle.has_passphrase ? "shares.edit.passKeep" : "shares.edit.passNone") },
                 { value: "set", label: t(bundle.has_passphrase ? "shares.edit.passChange" : "shares.edit.passSet") },
-                ...(bundle.has_passphrase ? [{ value: "remove", label: t("shares.edit.passRemove") }] : []),
+                // A link that accepts files always has a passphrase: the API refuses to remove it.
+                ...(bundle.has_passphrase && !bundle.accepts_uploads ? [{ value: "remove", label: t("shares.edit.passRemove") }] : []),
               ]}
             />
+            {bundle.accepts_uploads && <p className="text-xs text-[var(--text-muted)]">{t("shares.edit.passRequired")}</p>}
             {passMode === "set" && (
               <Input type="password" autoComplete="new-password" label={t("shares.edit.newPassphrase")} value={passphrase} onChange={(e) => setPassphrase(e.target.value)} />
             )}
@@ -220,6 +217,9 @@ function EditForm({ bundle, onClose }: { bundle: ShareBundleView; onClose: () =>
                   <span className="truncate text-[var(--text-secondary)]">{i.label}</span>
                   {i.type === "api_doc" && i.selector && i.selector.mode !== "all" && (
                     <span className="text-2xs text-[var(--text-faint)] shrink-0">{t("shares.edit.partialApi")}</span>
+                  )}
+                  {i.type === "issues" && (
+                    <span className="text-2xs text-[var(--text-muted)] truncate">{filterText(JSON.stringify(i.issues))}</span>
                   )}
                   <button
                     type="button"
@@ -278,6 +278,7 @@ function EditForm({ bundle, onClose }: { bundle: ShareBundleView; onClose: () =>
               </div>
             </div>
             <p className="text-xs text-[var(--text-muted)]">{t("shares.edit.apiWhole")}</p>
+            <p className="text-xs text-[var(--text-muted)]">{t("shares.edit.backlogHint")}</p>
 
             {wikiSections.length > 0 && (
               <div>

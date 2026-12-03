@@ -59,3 +59,41 @@ func TestClientIP_FallsBackToRemoteAddrHost(t *testing.T) {
 		t.Fatalf("expected remote host, got %q", got)
 	}
 }
+
+// A caller that reaches Bridge directly (no trusted proxy in front) cannot
+// name its own address: the header is ignored.
+func TestClientIP_IgnoresForwardedForFromUntrustedPeer(t *testing.T) {
+	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "198.51.100.20:4321"
+	r.Header.Set("X-Forwarded-For", "203.0.113.7")
+	if got := clientIP(r); got != "198.51.100.20" {
+		t.Fatalf("forged header was trusted: got %q", got)
+	}
+}
+
+// Behind the proxy, a client-supplied first hop is not the caller: the hop the
+// proxy appended is.
+func TestClientIP_TakesNearestUntrustedHop(t *testing.T) {
+	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "172.18.0.2:9999"
+	r.Header.Set("X-Forwarded-For", "1.2.3.4, 203.0.113.7")
+	if got := clientIP(r); got != "203.0.113.7" {
+		t.Fatalf("expected the hop the proxy saw, got %q", got)
+	}
+}
+
+// With SSHCM_TRUSTED_PROXIES set, only those ranges (and loopback) are
+// proxies: an intranet address is then a caller, not a hop to skip.
+func TestXFFExtractor_TrustedProxyList(t *testing.T) {
+	ip := xffExtractor("172.18.0.0/16, not-a-cidr")
+	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "172.18.0.2:9999"
+	r.Header.Set("X-Forwarded-For", "1.2.3.4, 10.5.5.5")
+	if got := ip(r); got != "10.5.5.5" {
+		t.Fatalf("intranet caller skipped as a proxy: got %q", got)
+	}
+	r.RemoteAddr = "10.9.9.9:1"
+	if got := ip(r); got != "10.9.9.9" {
+		t.Fatalf("header trusted from an unlisted peer: got %q", got)
+	}
+}
