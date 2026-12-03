@@ -1,7 +1,7 @@
 // Run: node --test src/lib/dnsCert.test.ts   (Node 24 native TS, no runner dep)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { certState, certDaysLeft, matchesCertFilter, compareCertExpiry } from "./dnsCert.ts";
+import { certState, certTone, certDaysLeft, matchesCertFilter, compareCertExpiry } from "./dnsCert.ts";
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-09-22T12:00:00Z");
