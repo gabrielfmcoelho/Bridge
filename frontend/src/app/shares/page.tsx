@@ -17,10 +17,12 @@ import Icon from "@/components/ui/Icon";
 import { tableClasses } from "@/components/ui/Table";
 import { AccessLogPanel } from "@/components/atlas/apis/ShareBundleModal";
 import ShareEditDrawer from "@/components/share/ShareEditDrawer";
-import ShareSendModal from "@/components/share/ShareSendModal";
+import ShareSendModal, { shareOrigin } from "@/components/share/ShareSendModal";
+import SubmissionsPanel from "@/components/share/SubmissionsPanel";
+import { useShareLinkActions } from "@/components/share/useShareLinkActions";
 import { ApiError, shareBundlesAPI } from "@/lib/api";
 import { ICON_PATHS } from "@/lib/icon-paths";
-import { BUNDLE_STATUSES, bundleStatus, groupItems, recipientText, type BundleStatus, type ItemGroup } from "@/lib/shareBundles";
+import { BUNDLE_STATUSES, ITEM_GROUPS, bundleStatus, groupItems, recipientText, type BundleStatus, type ItemGroup } from "@/lib/shareBundles";
 import type { ShareBundleReveal, ShareBundleView } from "@/lib/types";
 import { useLocale } from "@/contexts/LocaleContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -34,11 +36,6 @@ const STATUS_TONE: Record<BundleStatus, LozengeAppearance> = {
   expired: "moved",
   exhausted: "moved",
 };
-
-const RENEW_SECONDS = 30 * 86400;
-
-// Links open on the configured public URL when there is one, else on this origin.
-const shareOrigin = () => process.env.NEXT_PUBLIC_BASE_URL || window.location.origin;
 
 /**
  * Every share link at a glance: what it carries, who it's for, its state and
@@ -62,8 +59,7 @@ export default function SharesPage() {
   const [sending, setSending] = useState<ShareBundleView | null>(null);
 
   const { data: bundles = [], isLoading, error } = useQuery({ queryKey: ["share-bundles", "all"], queryFn: shareBundlesAPI.list });
-  const refresh = () => qc.invalidateQueries({ queryKey: ["share-bundles"] });
-  const onError = (title: string) => (e: Error) => flag({ appearance: "error", title, description: e.message });
+  const { renew, confirmRevoke, refresh, onError } = useShareLinkActions();
 
   const recipients = useMemo(
     () => Array.from(new Set(bundles.map(recipientText).filter(Boolean))).sort(),
@@ -75,16 +71,6 @@ export default function SharesPage() {
     && (!recipient || recipientText(b) === recipient),
   ), [bundles, status, group, recipient]);
 
-  const renew = useMutation({
-    mutationFn: (id: number) => shareBundlesAPI.renew(id, { ttl_seconds: RENEW_SECONDS }),
-    onSuccess: () => { refresh(); flag({ appearance: "success", title: t("shares.renewed") }); },
-    onError: onError(t("shares.renew")),
-  });
-  const revoke = useMutation({
-    mutationFn: (id: number) => shareBundlesAPI.revoke(id),
-    onSuccess: () => { refresh(); flag({ appearance: "success", title: t("shares.revoked") }); },
-    onError: onError(t("shares.revoke")),
-  });
   const revokeAll = useMutation({
     mutationFn: shareBundlesAPI.revokeAll,
     onSuccess: (r) => { refresh(); flag({ appearance: "success", title: t("shares.revokeAllDone", { n: String(r.revoked) }) }); },
@@ -101,10 +87,6 @@ export default function SharesPage() {
       const notRecoverable = e instanceof ApiError && e.status === 409;
       flag({ appearance: "error", title: t("shares.reveal"), description: notRecoverable ? t("shares.notRecoverable") : (e as Error).message });
     }
-  }
-
-  async function confirmRevoke(b: ShareBundleView) {
-    if (await confirm({ title: t("shares.revokeConfirmTitle", { title: b.title || `#${b.id}` }), danger: true, confirmLabel: t("shares.revoke") })) revoke.mutate(b.id);
   }
 
   async function confirmRevokeAll() {
@@ -132,7 +114,7 @@ export default function SharesPage() {
             </NativeSelect>
             <NativeSelect label={t("shares.filterType")} value={group} onChange={(e) => setGroup(e.target.value as "" | ItemGroup)}>
               <option value="">{t("common.all")}</option>
-              {(["api", "wiki", "secret"] as const).map((g) => <option key={g} value={g}>{groupLabel(g)}</option>)}
+              {ITEM_GROUPS.map((g) => <option key={g} value={g}>{groupLabel(g)}</option>)}
             </NativeSelect>
             <NativeSelect label={t("shares.filterRecipient")} value={recipient} onChange={(e) => setRecipient(e.target.value)}>
               <option value="">{t("common.all")}</option>
@@ -189,6 +171,12 @@ export default function SharesPage() {
                             <span className="text-[var(--text-secondary)]">{g.labels.join(", ")}</span>
                           </div>
                         ))}
+                        {b.accepts_uploads && (
+                          <div>
+                            <span className="text-[var(--text-muted)]">{t("shares.files.received")}:</span>{" "}
+                            <span className="text-[var(--text-secondary)]">{t("shares.files.count", { n: String(b.submission_count), max: String(b.upload_max_files) })}</span>
+                          </div>
+                        )}
                       </td>
                       <td className={tableClasses.td}>{b.created_by_name || "—"}</td>
                       <td className={`${tableClasses.td} whitespace-nowrap`}>{formatDateTime(b.created_at)}</td>
@@ -203,8 +191,9 @@ export default function SharesPage() {
                             { label: t("common.edit"), icon: ICON_PATHS.edit, onClick: () => setEditing(b) },
                             { label: t("shares.send.action"), icon: ICON_PATHS.send, onClick: () => setSending(b), hidden: st !== "live" || !b.recoverable },
                             { label: t("shares.reveal"), icon: ICON_PATHS.eye, onClick: () => reveal(b), hidden: !isAdmin || !b.recoverable },
-                            { label: t("shares.renew"), icon: ICON_PATHS.refresh, onClick: () => renew.mutate(b.id) },
-                            { label: openLog === b.id ? t("shares.hideLog") : t("shares.accessLog"), icon: ICON_PATHS.clock, onClick: () => setOpenLog((c) => (c === b.id ? null : b.id)) },
+                            { label: t("shares.renew"), icon: ICON_PATHS.refresh, onClick: () => renew(b.id) },
+                            // A link that accepts files opens the same panel with what it received on top.
+                            { label: openLog === b.id ? t("shares.hideLog") : b.accepts_uploads ? t("shares.files.andLog") : t("shares.accessLog"), icon: ICON_PATHS.clock, onClick: () => setOpenLog((c) => (c === b.id ? null : b.id)) },
                             { label: t("shares.revoke"), icon: ICON_PATHS.xCircle, onClick: () => confirmRevoke(b), danger: true, hidden: st === "revoked" },
                           ]}
                         />
@@ -212,7 +201,10 @@ export default function SharesPage() {
                     </tr>
                     {openLog === b.id && (
                       <tr>
-                        <td colSpan={10} className={tableClasses.td}><AccessLogPanel bundleId={b.id} /></td>
+                        <td colSpan={10} className={tableClasses.td}>
+                          {b.accepts_uploads && <SubmissionsPanel bundle={b} />}
+                          <AccessLogPanel bundleId={b.id} />
+                        </td>
                       </tr>
                     )}
                   </Fragment>

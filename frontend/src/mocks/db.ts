@@ -26,6 +26,8 @@ import type {
   Contact,
   ShareBundleView,
   ShareBundleAccessEntry,
+  ShareFile,
+  ShareSubmission,
 } from "@/lib/types";
 import { seed } from "./seed";
 import type { ProxmoxServer } from "@/lib/api";
@@ -34,7 +36,7 @@ import type { ProxmoxServer } from "@/lib/api";
 // load it directly under plain `node --test` — see that file's header
 // comment for why. db.ts itself is only ever loaded by tsc/webpack, so the
 // `@/lib/requests` import above (needed for `isTerminal` below) is safe here.
-import { isVisible, computeAbilities, toActor } from "./scope";
+import { isVisible, computeAbilities, onResponsibleSide, toActor } from "./scope";
 
 export interface Seed {
   entidades: Entidade[];
@@ -57,6 +59,10 @@ export interface Seed {
   /** token/passphrase stand in for the encrypted columns; absent = not recoverable. */
   shareBundles: (ShareBundleView & { token?: string; passphrase?: string })[];
   shareAccessLog: (ShareBundleAccessEntry & { bundle_id: number })[];
+  /** Files kept for share links. Only the rows: a download answers a stub. */
+  shareFiles: ShareFile[];
+  /** What the links received, as staff see it. */
+  shareSubmissions: (ShareSubmission & { bundle_id: number })[];
   /** token stands in for the encrypted secret. */
   proxmoxServers: (ProxmoxServer & { token?: string })[];
   /** users.home_prefs by user id; absent = {} (never set up). */
@@ -110,6 +116,15 @@ export function offeringFor(request: Pick<ServiceRequest, "offering_id">): Offer
 
 export function requestVisible(request: ServiceRequest): boolean {
   return isVisible(db.entidades, toActor(currentUser()), request, offeringFor(request)?.approver_entidade_id);
+}
+
+/** Is the acting persona on the project's responsible side? The fixtures carry
+ *  no grants, so the entidade named in setor_responsavel stands in for the
+ *  project's "responsible" grant. Unknown project: false. */
+export function projectResponsible(projectId: number): boolean {
+  const p = db.projects.find((x) => x.id === projectId);
+  const responsible = db.entidades.find((e) => e.name === p?.setor_responsavel);
+  return !!p && onResponsibleSide(db.entidades, toActor(currentUser()), responsible?.id);
 }
 
 export function abilitiesForRequest(request: ServiceRequest): RequestAbilities {

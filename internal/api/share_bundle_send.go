@@ -36,7 +36,7 @@ type sendBundleResult struct {
 // handleSend godoc
 //
 //	@Summary		Email a share bundle's link and passphrase
-//	@Description	Any role; owner or admin (others get 404). Mails the link and its passphrase, one message per address, to "emails" or, when omitted, the recipient contact's email. Each address mailed is recorded in the access log (action "send"). Always 200 once sending starts, with a per-address {email, sent, error?}. 400 when no valid address; 409 when the link is not live or predates stored links; 503 when SMTP is not configured.
+//	@Description	Any role; owner or admin (others get 404). Mails the link and its passphrase — never the passphrase of a link that accepts files, which the sender passes on by another channel —, one message per address, to "emails" or, when omitted, the recipient contact's email. Each address mailed is recorded in the access log (action "send"). Always 200 once sending starts, with a per-address {email, sent, error?}. 400 when no valid address; 409 when the link is not live or predates stored links; 503 when SMTP is not configured.
 //	@Tags			share-bundles
 //	@Accept			json
 //	@Produce		json
@@ -126,6 +126,11 @@ func (h *bundleHandlers) handleSend(w http.ResponseWriter, r *http.Request) {
 		data := mailer.ShareData{
 			Name: name, Sender: sender, Title: cmp.Or(d.Title, "Compartilhamento"), Description: strings.TrimSpace(d.Description),
 			URL: settings.LinkBaseURL + "/share/" + d.Token, Passphrase: d.Passphrase,
+		}
+		if d.AcceptsUploads {
+			// Link and passphrase of a link that takes files travel apart: a
+			// forwarded mail must not be enough to send files in someone's name.
+			data.Passphrase, data.PassphraseApart = "", true
 		}
 		if d.ExpiresAt != nil {
 			data.ExpiresAt = d.ExpiresAt.In(brt).Format("02/01/2006 15:04")

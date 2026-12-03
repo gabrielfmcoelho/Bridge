@@ -5,8 +5,11 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
+
+	"github.com/labstack/echo/v4"
 )
 
 // actorSink is a per-request, middleware-writable holder for the authenticated
@@ -55,18 +58,36 @@ func auditAuthFailure(r *http.Request, reason string) {
 // best-effort caller IP (e.g. the anonymous share-bundle access log).
 func ClientIP(r *http.Request) string { return clientIP(r) }
 
-// clientIP returns the best-effort caller IP: the first X-Forwarded-For hop when
-// present (proxy/ingress), else the RemoteAddr host.
-func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if i := strings.IndexByte(xff, ','); i >= 0 {
-			return strings.TrimSpace(xff[:i])
+// clientIP returns the caller's address: the nearest X-Forwarded-For hop that
+// is not a trusted proxy, and the header counts only when the request itself
+// came from one. A caller that reaches Bridge directly can't name its own
+// address, and behind the proxy a hop the client typed in front is ignored.
+func clientIP(r *http.Request) string { return extractIP()(r) }
+
+var extractIP = sync.OnceValue(func() echo.IPExtractor {
+	return xffExtractor(os.Getenv("SSHCM_TRUSTED_PROXIES"))
+})
+
+// xffExtractor builds the extractor for a comma-separated list of proxy CIDRs
+// (SSHCM_TRUSTED_PROXIES). With a list, only those ranges and loopback are
+// proxies. Without one, every loopback, link-local and private address is.
+//
+// shortcut: the default can't tell an intranet caller from a proxy, so a
+// caller on a private network can still forge the hop in front of its own;
+// set SSHCM_TRUSTED_PROXIES to the ingress's range where that matters.
+func xffExtractor(cidrs string) echo.IPExtractor {
+	if strings.TrimSpace(cidrs) == "" {
+		log.Printf("[auth] SSHCM_TRUSTED_PROXIES is not set: every private address counts as a proxy for X-Forwarded-For; set it to the ingress's range so a caller on the internal network can't name its own address")
+		return echo.ExtractIPFromXFFHeader()
+	}
+	opts := []echo.TrustOption{echo.TrustLinkLocal(false), echo.TrustPrivateNet(false)}
+	for _, c := range strings.Split(cidrs, ",") {
+		_, ipnet, err := net.ParseCIDR(strings.TrimSpace(c))
+		if err != nil {
+			log.Printf("[auth] SSHCM_TRUSTED_PROXIES: skipping %q: %v", c, err)
+			continue
 		}
-		return strings.TrimSpace(xff)
+		opts = append(opts, echo.TrustIPRange(ipnet))
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
+	return echo.ExtractIPFromXFFHeader(opts...)
 }

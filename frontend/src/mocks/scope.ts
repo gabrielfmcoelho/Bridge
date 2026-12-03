@@ -43,6 +43,14 @@ export function visibleScope(entidades: Entidade[], actor: Actor): Set<number> {
   return descendantIds(entidades, actor.entidadeIds);
 }
 
+/** A project's responsible side (the share-file routes): admins, and editors
+ *  whose visible set holds the entidade responsible for the project. The rest
+ *  get 404, viewers and editors of another branch alike. */
+export function onResponsibleSide(entidades: Entidade[], actor: Actor, responsibleEntidadeId?: number | null): boolean {
+  if (actor.role === "admin") return true;
+  return actor.role === "editor" && responsibleEntidadeId != null && visibleScope(entidades, actor).has(responsibleEntidadeId);
+}
+
 // visible(request) =
 //      request.requester_user_id === me.id
 //   || scope.includes(request.requester_entidade_id)

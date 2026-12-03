@@ -2,8 +2,8 @@
 
 import { useState, type ReactNode } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
-import { projectsAPI, issuesAPI, integrationsAPI, hostsAPI, dnsAPI, projectEmbedsAPI } from "@/lib/api";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ApiError, projectsAPI, issuesAPI, integrationsAPI, hostsAPI, dnsAPI, projectEmbedsAPI } from "@/lib/api";
 import { useLocale } from "@/contexts/LocaleContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useEntityGraph } from "@/hooks/useEntityGraph";
@@ -33,12 +33,13 @@ import ProjectEmbeds, { projectEmbedsKey } from "./_components/ProjectEmbeds";
 import ProjectSecretsTab from "./_components/ProjectSecretsTab";
 import ProjectApisTab from "./_components/ProjectApisTab";
 import ProjectDatabasesTab from "./_components/ProjectDatabasesTab";
+import ProjectSheetsTab, { projectSharesQuery } from "./_components/ProjectSheetsTab";
 import { linkedDatabasesQuery } from "@/app/atlas/databases/_components/LinkedDatabasesCard";
 import { linkedApisQuery } from "@/app/atlas/apis/_components/LinkedApisCard";
 import { ICON_PATHS, NAV_ICONS } from "@/lib/icon-paths";
 import EntityVulnsTab, { useEntityVulnCount } from "@/components/vulns/EntityVulnsTab";
 
-type TabKey = "overview" | "topology" | "issues" | "vulns" | "releases" | "commits" | "wiki" | "chamados" | "observability" | "secrets" | "apis" | "databases";
+type TabKey = "overview" | "topology" | "issues" | "vulns" | "releases" | "commits" | "wiki" | "chamados" | "observability" | "secrets" | "apis" | "databases" | "planilhas";
 
 export default function ProjectDetail({ id }: { id: number }) {
   const { t } = useLocale();
@@ -49,7 +50,15 @@ export default function ProjectDetail({ id }: { id: number }) {
   const canEdit = user?.role === "admin" || user?.role === "editor";
   const isAdmin = user?.role === "admin";
 
+  // ?tab=<key> (the "file received" email links ?tab=planilhas) opens that tab once it is in
+  // the list, as on the host page; the param is dropped when the user picks a tab.
+  const tabParam = useSearchParams().get("tab");
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  const selectTab = (k: TabKey) => {
+    setActiveTab(k);
+    if (tabParam) router.replace(`/projects/${id}`, { scroll: false });
+  };
   const [showEditDrawer, setShowEditDrawer] = useState(false);
   const [formSubHeader, setFormSubHeader] = useState<ReactNode>(null);
   const [formFooter, setFormFooter] = useState<React.ReactNode>(null);
@@ -69,6 +78,10 @@ export default function ProjectDetail({ id }: { id: number }) {
   const { data: embeds = [] } = useQuery({ queryKey: projectEmbedsKey(id), queryFn: () => projectEmbedsAPI.list(id), enabled: !!data });
   const { data: linkedApis = [] } = useQuery({ ...linkedApisQuery({ project_id: id }), enabled: !!data });
   const { data: linkedDbs = [] } = useQuery({ ...linkedDatabasesQuery({ project_id: id }), enabled: !!data });
+  // Planilhas: editors on the project's responsible side. The API answers 404 to
+  // everyone else, and the tab is then not shown at all.
+  const shares = useQuery({ ...projectSharesQuery(id), enabled: !!data && canEdit });
+  const showSheets = canEdit && (shares.isSuccess || (shares.isError && !(shares.error instanceof ApiError && shares.error.status === 404)));
 
   // -- Mutations --
   const deleteMutation = useMutation({
@@ -106,8 +119,14 @@ export default function ProjectDetail({ id }: { id: number }) {
     { key: "secrets", label: t("project.tab.secrets"), icon: ICON_PATHS.lock },
     { key: "apis", label: t("nav.apis"), icon: ICON_PATHS.code, badge: linkedApis.length || undefined },
     { key: "databases", label: t("nav.databases"), icon: ICON_PATHS.database, badge: linkedDbs.length || undefined },
+    ...(showSheets ? [{ key: "planilhas" as TabKey, label: t("project.tab.sheets"), icon: ICON_PATHS.viewTable }] : []),
   ];
 
+  // A link's tab opens once it is in the list; one the caller can't see opens nothing.
+  if (tabParam !== openedFor && (!tabParam || tabs.some((x) => x.key === tabParam))) {
+    setOpenedFor(tabParam);
+    if (tabParam) setActiveTab(tabParam as TabKey);
+  }
 
   return (
     <PageShell>
@@ -140,7 +159,7 @@ export default function ProjectDetail({ id }: { id: number }) {
               idBase: "project",
               label: data.project.name,
               active: activeTab,
-              onChange: (key) => setActiveTab(key as TabKey),
+              onChange: (key) => selectTab(key as TabKey),
               panelClassName: "animate-fade-in",
               items: tabs,
             }}
@@ -183,6 +202,7 @@ export default function ProjectDetail({ id }: { id: number }) {
             {activeTab === "secrets" && <ProjectSecretsTab projectId={id} services={data.services || []} canEdit={canEdit} />}
             {activeTab === "apis" && <ProjectApisTab projectId={id} canEdit={canEdit} />}
             {activeTab === "databases" && <ProjectDatabasesTab projectId={id} canEdit={canEdit} />}
+            {activeTab === "planilhas" && showSheets && <ProjectSheetsTab projectId={id} projectName={data.project.name} />}
           </PageHeader>
 
           <Drawer

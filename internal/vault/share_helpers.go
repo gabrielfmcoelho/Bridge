@@ -35,12 +35,18 @@ func hashPassphrase(passphrase string) ([]byte, error) {
 	return out, nil
 }
 
+// argonSlots bounds the Argon2 checks running at once: each takes 64 MiB, and
+// the public routes hash whatever passphrase a caller sends.
+var argonSlots = make(chan struct{}, 4)
+
 // verifyPassphrase constant-time-checks a passphrase against a stored
 // salt||hash blob.
 func verifyPassphrase(passphrase string, stored []byte) bool {
 	if len(stored) != argon2SaltLen+argon2KeyLen {
 		return false
 	}
+	argonSlots <- struct{}{}
+	defer func() { <-argonSlots }()
 	salt := stored[:argon2SaltLen]
 	expected := stored[argon2SaltLen:]
 	got := argon2.IDKey([]byte(passphrase), salt, argon2Time, argon2Memory, argon2Threads, argon2KeyLen)

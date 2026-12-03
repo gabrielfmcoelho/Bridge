@@ -5,11 +5,14 @@ import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import Card from "@/components/ui/Card";
 import SectionCard from "@/components/ui/SectionCard";
+import StatusAlert from "@/components/ui/StatusAlert";
 import ApiReference from "@/components/atlas/apis/ApiReference";
 import ShareIndexSidebar from "@/components/share/ShareIndexSidebar";
 import ShareWikiSection from "@/components/share/ShareWikiSection";
 import ShareKeyScopes from "@/components/share/ShareKeyScopes";
+import ShareGuestFiles from "@/components/share/ShareGuestFiles";
 import { RequestsPanel } from "@/components/telemetry/RequestsTab";
+import { sharePassHeader } from "@/lib/api";
 import type { BundlePayload } from "@/lib/types";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useAppearance } from "@/contexts/AppearanceContext";
@@ -25,6 +28,8 @@ import { ICON_PATHS } from "@/lib/icon-paths";
 //   200 { ... }   -> reveal
 //   401 { error } -> passphrase required or incorrect
 //   404 { error } -> expired / revoked / exhausted / unknown
+//   429 { error } -> too many requests, or locked after 10 wrong passphrases
+//                    (Retry-After: seconds)
 // We branch on HTTP status, never message text.
 
 // Same switch as lib/api.ts: `npm run dev:mock` serves the redeem from /mock.
@@ -36,21 +41,19 @@ type ViewState =
   | { kind: "needsPassphrase"; incorrect: boolean }
   | { kind: "bundle"; payload: BundlePayload }
   | { kind: "gone" }
+  /** minutes to wait; 0 when the server didn't say. */
+  | { kind: "locked"; minutes: number }
   | { kind: "error"; message: string };
 
-// The bundle content is organized into category tabs (Secrets / API / Wiki);
-// only categories with content get a tab.
-type BundleTab = "secrets" | "api" | "wiki" | "usage";
-
-function withPass(path: string, passphrase?: string): string {
-  const qs = passphrase ? `?passphrase=${encodeURIComponent(passphrase)}` : "";
-  return `${API_BASE}${path}${qs}`;
-}
+// The bundle content is organized into category tabs (Secrets / API / Wiki /
+// Files); only categories with content get a tab.
+type BundleTab = "secrets" | "api" | "wiki" | "usage" | "files";
 
 async function redeem(token: string, passphrase?: string): Promise<ViewState> {
   let res: Response;
   try {
-    res = await fetch(withPass(`/api/share-bundle/${encodeURIComponent(token)}`, passphrase));
+    // The passphrase rides in a header: a URL stays in proxy and access logs.
+    res = await fetch(`${API_BASE}/api/share-bundle/${encodeURIComponent(token)}`, { headers: sharePassHeader(passphrase) });
   } catch {
     return { kind: "error", message: "share.connectionError" };
   }
@@ -60,6 +63,7 @@ async function redeem(token: string, passphrase?: string): Promise<ViewState> {
   }
   if (res.status === 401) return { kind: "needsPassphrase", incorrect: Boolean(passphrase) };
   if (res.status === 404) return { kind: "gone" };
+  if (res.status === 429) return { kind: "locked", minutes: Math.ceil((Number(res.headers.get("Retry-After")) || 0) / 60) };
   const body = await res.json().catch(() => ({}));
   return { kind: "error", message: body.error || `share.requestFailed:${res.status}` };
 }
@@ -388,12 +392,15 @@ export default function SharedSecretPage(props: { params: Promise<{ token: strin
     void attempt();
   }, [attempt]);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!passphrase) return;
+  async function submit(pass?: string) {
     setSubmitting(true);
-    await attempt(passphrase);
+    await attempt(pass);
     setSubmitting(false);
+  }
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (passphrase) void submit(passphrase);
   }
 
   async function handleCopy(value: string, key: string) {
@@ -417,6 +424,7 @@ export default function SharedSecretPage(props: { params: Promise<{ token: strin
     if (b.api_docs.length) tabs.push({ key: "api", label: t("share.apis"), count: b.api_docs.length });
     if (b.wiki.length) tabs.push({ key: "wiki", label: t("share.wiki"), count: b.wiki.length });
     if (b.usage?.length) tabs.push({ key: "usage", label: t("share.usage"), count: b.usage.length });
+    if (b.files.length || b.accepts_uploads) tabs.push({ key: "files", label: t("share.files.tab"), count: b.files.length });
     const effectiveTab: BundleTab | null =
       activeTab && tabs.some((x) => x.key === activeTab) ? activeTab : tabs[0]?.key ?? null;
     return (
@@ -497,15 +505,15 @@ export default function SharedSecretPage(props: { params: Promise<{ token: strin
                       }`}
                     >
                       {tab.label}
-                      <span className="ml-1.5 text-2xs opacity-60">{tab.count}</span>
+                      {tab.count > 0 && <span className="ml-1.5 text-2xs opacity-60">{tab.count}</span>}
                     </button>
                   ))}
                 </div>
               )}
 
-              {/* Usage has no index rail: without this the sidebar renders nothing and the
-                  panel would land in its 220px column. */}
-              <div className={`grid grid-cols-1 gap-5 items-start ${effectiveTab === "usage" ? "" : "lg:grid-cols-[220px_minmax(0,1fr)]"}`}>
+              {/* Usage and files have no index rail: without this the sidebar renders nothing
+                  and the panel would land in its 220px column. */}
+              <div className={`grid grid-cols-1 gap-5 items-start ${effectiveTab === "usage" || effectiveTab === "files" ? "" : "lg:grid-cols-[220px_minmax(0,1fr)]"}`}>
                 {/* Index rail — scoped to the active tab (with its own search). */}
                 <ShareIndexSidebar
                   secrets={effectiveTab === "secrets" ? b.secrets : []}
@@ -560,12 +568,14 @@ export default function SharedSecretPage(props: { params: Promise<{ token: strin
                       ))}
                     </div>
                   )}
+
+                  {effectiveTab === "files" && <ShareGuestFiles token={token} passphrase={passphrase} bundle={b} />}
                 </div>
               </div>
             </div>
           )}
 
-          {b.secrets.length === 0 && b.api_docs.length === 0 && b.wiki.length === 0 && (
+          {tabs.length === 0 && (
             <div className={`text-sm rounded-[var(--radius-md)] p-3 ${
               theme === "light"
                 ? "bg-[var(--warning)] border border-[var(--warning)] text-[var(--warning)]"
@@ -685,6 +695,17 @@ export default function SharedSecretPage(props: { params: Promise<{ token: strin
                 : "bg-[var(--warning)]/10 border border-[var(--warning)]/25 text-[var(--warning)]"
             }`}>
               {t("share.expired")}
+            </div>
+          )}
+
+          {state.kind === "locked" && (
+            <div className="space-y-3">
+              <StatusAlert variant="warning">
+                {state.minutes > 0 ? t("share.tooMany", { minutes: String(state.minutes) }) : t("share.tooManyLater")}
+              </StatusAlert>
+              <Button variant="secondary" loading={submitting} className="w-full" onClick={() => submit(passphrase || undefined)}>
+                {t("share.tryAgain")}
+              </Button>
             </div>
           )}
 

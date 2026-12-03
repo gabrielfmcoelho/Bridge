@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"time"
@@ -24,6 +25,8 @@ type bundleHandlers struct {
 	db   *database.DB // SMTP settings for handleSend
 	// send delivers one email; nil = mailer.Send (tests swap it).
 	send func(context.Context, mailer.Settings, mailer.Message) error
+	// files opens the object storage; nil = MinIO from the settings.
+	files func(context.Context) (vault.FileStore, error)
 }
 
 func (h *bundleHandlers) actor(r *http.Request) (vault.ActorContext, bool) {
@@ -44,12 +47,18 @@ type createBundleRequest struct {
 	// Who the link is for: a contact id, or free text. Both optional.
 	RecipientContactID *int64 `json:"recipient_contact_id"`
 	RecipientLabel     string `json:"recipient_label"`
+	// AcceptsUploads lets the guest send .xlsx files back, within the two caps
+	// (0 = defaults). ProjectID ties the link to a project.
+	AcceptsUploads bool   `json:"accepts_uploads"`
+	UploadMaxFiles int    `json:"upload_max_files"`
+	UploadMaxBytes int64  `json:"upload_max_bytes"`
+	ProjectID      *int64 `json:"project_id"`
 }
 
 // handleCreate godoc
 //
 //	@Summary		Create a share bundle
-//	@Description	Any role; the caller must be able to access every item (secrets must be personal). Answers the bundle metadata plus the raw "token" and its guest "url" (/share/{token}) — shown only here. ttl_seconds < 0 means no expiry. 502 when a wiki item is requested but the wiki integration is unavailable.
+//	@Description	Any role; the caller must be able to access every item (secrets must be personal; a "file" item is a share file in the caller's reach). Answers the bundle metadata plus the raw "token" and its guest "url" (/share/{token}) — shown only here. ttl_seconds < 0 means no expiry. accepts_uploads (editor) lets the guest send .xlsx files back, up to upload_max_files / upload_max_bytes (0 = 10 files of 5 MB; at most 50 of 20 MB); such a link may have no items, always has a passphrase of at least 12 characters — Bridge generates one when none is given and answers it once in "passphrase" — and needs object storage (503 without). project_id ties the link to a project on whose responsible side the caller is (404 otherwise); that side then reads the link and what it receives. 502 when a wiki item is requested but the wiki integration is unavailable.
 //	@Tags			share-bundles
 //	@Accept			json
 //	@Produce		json
@@ -60,6 +69,7 @@ type createBundleRequest struct {
 //	@Failure		403		{object}	httpx.ErrorResponse
 //	@Failure		404		{object}	httpx.ErrorResponse
 //	@Failure		502		{object}	httpx.ErrorResponse
+//	@Failure		503		{object}	httpx.ErrorResponse
 //	@Router			/api/share-bundles [post]
 func (h *bundleHandlers) handleCreate(w http.ResponseWriter, r *http.Request) {
 	actor, ok := actorFrom(r)
@@ -72,6 +82,18 @@ func (h *bundleHandlers) handleCreate(w http.ResponseWriter, r *http.Request) {
 		jsonBadRequest(w, r, "invalid request body", err)
 		return
 	}
+	generated := ""
+	var fs vault.FileStore
+	if req.AcceptsUploads {
+		// Don't hand out a link whose uploads would have nowhere to go.
+		if fs, ok = openFileStore(w, r, h.db, h.files); !ok {
+			return
+		}
+		if req.Passphrase == "" {
+			generated = vault.GeneratePassphrase()
+			req.Passphrase = generated
+		}
+	}
 	tok, view, err := h.repo.CreateBundle(r.Context(), actor, req.Items, vault.CreateBundleOpts{
 		Title:       req.Title,
 		Description: req.Description,
@@ -82,10 +104,32 @@ func (h *bundleHandlers) handleCreate(w http.ResponseWriter, r *http.Request) {
 
 		RecipientContactID: req.RecipientContactID,
 		RecipientLabel:     req.RecipientLabel,
+
+		AcceptsUploads: req.AcceptsUploads,
+		UploadMaxFiles: req.UploadMaxFiles,
+		UploadMaxBytes: req.UploadMaxBytes,
+		ProjectID:      req.ProjectID,
 	})
 	switch {
 	case err == nil:
+		// The bucket expires what the janitor missed (Bridge down for weeks).
+		// Set once a link that takes files exists, not at startup or on a
+		// refused request; only this rule is swapped, the bucket's others are
+		// left alone.
+		if b, ok := fs.(interface {
+			EnsureRule(ctx context.Context, id, prefix string, days int) error
+		}); ok {
+			if err := b.EnsureRule(r.Context(), shareSubmissionRule, vault.ShareSubmissionPrefix, vault.SubmissionRuleDays); err != nil {
+				log.Printf("[share-files] lifecycle rule %s: %v", shareSubmissionRule, err)
+			}
+		}
+		w.Header().Set("Cache-Control", "no-store")
 		jsonCreated(w, map[string]any{
+			"accepts_uploads":      view.AcceptsUploads,
+			"upload_max_files":     view.UploadMaxFiles,
+			"upload_max_bytes":     view.UploadMaxBytes,
+			"project_id":           view.ProjectID,
+			"passphrase":           generated, // "" unless Bridge chose it: shown once, to pass on by another channel
 			"id":                   view.ID,
 			"title":                view.Title,
 			"description":          view.Description,
@@ -107,6 +151,10 @@ func (h *bundleHandlers) handleCreate(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, "invalid bundle item type")
 	case errors.Is(err, vault.ErrBundleRecipientInvalid):
 		jsonError(w, http.StatusBadRequest, "recipient contact not found")
+	case errors.Is(err, vault.ErrBundlePassphraseRequired):
+		jsonError(w, http.StatusBadRequest, "a link that accepts files needs a passphrase of at least 12 characters")
+	case errors.Is(err, vault.ErrBundleProjectNotFound):
+		jsonError(w, http.StatusNotFound, "project not found")
 	case errors.Is(err, vault.ErrSecretNotFound), errors.Is(err, vault.ErrBundleItemNotFound):
 		jsonError(w, http.StatusNotFound, "bundle item not found")
 	case errors.Is(err, vault.ErrSecretForbidden), errors.Is(err, vault.ErrBundleItemForbidden):
@@ -339,7 +387,7 @@ type updateBundleDetailsRequest struct {
 // passphrase in place, keeping the token (same URL), items, expiry and views.
 //
 //	@Summary		Edit a share bundle's details
-//	@Description	Any role; owner or admin (others get 404). Partial: an omitted field keeps its value. recipient_contact_id 0 clears the contact; passphrase "" removes it (a new one is hashed for redeem and stored encrypted for the admin reveal). Token/URL, items, expiry and view count are kept — items have PUT .../items, validity PATCH .../{id}.
+//	@Description	Any role; owner or admin (others get 404). Partial: an omitted field keeps its value. recipient_contact_id 0 clears the contact; passphrase "" removes it (400 on a link that accepts files, whose passphrase can only change to one of at least 12 characters; a new one is hashed for redeem and stored encrypted for the admin reveal). Token/URL, items, expiry and view count are kept — items have PUT .../items, validity PATCH .../{id}.
 //	@Tags			share-bundles
 //	@Accept			json
 //	@Produce		json
@@ -378,6 +426,8 @@ func (h *bundleHandlers) handleUpdateDetails(w http.ResponseWriter, r *http.Requ
 		jsonError(w, http.StatusNotFound, "share bundle not found")
 	case errors.Is(err, vault.ErrBundleRecipientInvalid):
 		jsonError(w, http.StatusBadRequest, "recipient contact not found")
+	case errors.Is(err, vault.ErrBundlePassphraseRequired):
+		jsonError(w, http.StatusBadRequest, "a link that accepts files needs a passphrase of at least 12 characters")
 	default:
 		jsonServerError(w, r, "update share bundle", err)
 	}
@@ -478,12 +528,12 @@ func (h *bundleHandlers) handleRevoke(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleAccessLog returns a bundle's anonymous access log (network metadata
-// only), newest-first. Owner-only: a missing or foreign bundle collapses to 404
-// so a caller can't probe another owner's link state.
+// handleAccessLog returns a bundle's access log, newest-first, to whoever may
+// read the link: a missing or foreign bundle collapses to 404 so a caller
+// can't probe another owner's link state.
 //
 //	@Summary		A share bundle's access log
-//	@Description	Any role; owner or admin (others get 404). Newest first. action "redeem" is an anonymous guest opening (time, best-effort IP, user agent, whether a passphrase was used); action "reveal" is an admin reading the link back (actor_name).
+//	@Description	Any role; owner, admin, or an editor on the responsible side of the link's project (others get 404). Newest first. action "redeem" is an anonymous guest opening (time, caller IP, user agent, whether a passphrase was used); "denied" a refused guest attempt (detail: passphrase, expired, revoked, max_views); "reveal" an admin reading the link back (actor_name); "send" a mail (sent_to); file_download, upload, submission_download, submission_status and submission_purge carry the file name in detail.
 //	@Tags			share-bundles
 //	@Produce		json
 //	@Param			id			path		int	true	"Bundle ID"
@@ -594,21 +644,23 @@ func (h *bundleHandlers) handleRevokeAll(w http.ResponseWriter, r *http.Request)
 // can't probe link state. Passphrase failures stay distinct (401) so the UI
 // can prompt for a retry.
 type publicBundleHandlers struct {
-	repo *vault.SecretRepo
-	db   *database.DB // keycloak_apis settings + API catalog for key enrichment
+	repo  *vault.SecretRepo
+	db    *database.DB   // keycloak_apis settings + API catalog for key enrichment
+	meter *auth.KeyMeter // per-address and per-link limits; nil = unlimited (tests)
 }
 
 // handleRedeem godoc
 //
 //	@Summary		Redeem a share bundle
-//	@Description	Public, no auth; the token is the capability. Returns the resolved contents, including decrypted secret payloads, and counts a view. usage holds, per shared Keycloak key, its own last-30-days requests from SigNoz (absent when SigNoz is off). Unknown, expired, revoked and exhausted links all answer 404; a missing or wrong passphrase answers 401. Sent with Cache-Control: no-store and Referrer-Policy: no-referrer.
+//	@Description	Public, no auth; the token is the capability. Returns the resolved contents, including decrypted secret payloads, and counts a view. "files" lists the files to download (GET .../files/{id}); accepts_uploads says the guest may send .xlsx files back (POST .../submissions) within upload_max_files / upload_max_bytes. usage holds, per shared Keycloak key, its own last-30-days requests from SigNoz (absent when SigNoz is off). Unknown, expired, revoked and exhausted links all answer 404; a missing or wrong passphrase answers 401, and ten wrong ones lock the link for 15 minutes (429, like going past 60 requests a minute from one address). The passphrase goes percent-encoded in the X-Share-Passphrase header, never in the URL. Sent with Cache-Control: no-store and Referrer-Policy: no-referrer.
 //	@Tags			share-bundles
 //	@Produce		json
-//	@Param			token		path		string	true	"Raw bundle token"
-//	@Param			passphrase	query		string	false	"Passphrase, when the bundle has one"
-//	@Success		200			{object}	sharePayload
-//	@Failure		401			{object}	httpx.ErrorResponse
-//	@Failure		404			{object}	httpx.ErrorResponse
+//	@Param			token				path		string	true	"Raw bundle token"
+//	@Param			X-Share-Passphrase	header		string	false	"Passphrase, percent-encoded, when the bundle has one"
+//	@Success		200					{object}	sharePayload
+//	@Failure		401					{object}	httpx.ErrorResponse
+//	@Failure		404					{object}	httpx.ErrorResponse
+//	@Failure		429					{object}	httpx.ErrorResponse
 //	@Router			/api/share-bundle/{token} [get]
 func (h *publicBundleHandlers) handleRedeem(w http.ResponseWriter, r *http.Request) {
 	token := r.PathValue("token")
@@ -618,23 +670,15 @@ func (h *publicBundleHandlers) handleRedeem(w http.ResponseWriter, r *http.Reque
 		jsonError(w, http.StatusNotFound, "share bundle not found")
 		return
 	}
-	passphrase := r.URL.Query().Get("passphrase")
-	payload, err := h.repo.RedeemBundle(r.Context(), token, passphrase, vault.RedeemMeta{
-		RemoteIP:  auth.ClientIP(r),
-		UserAgent: r.UserAgent(),
-	})
-	switch {
-	case err == nil:
-		h.enrichKeys(r.Context(), payload)
-		jsonOK(w, sharePayload{BundlePayload: payload, Usage: h.keyUsage(r.Context(), payload)})
-	case errors.Is(err, vault.ErrShareLinkPassphraseBad):
-		jsonError(w, http.StatusUnauthorized, "passphrase required or incorrect")
-	case errors.Is(err, vault.ErrShareLinkNotFound),
-		errors.Is(err, vault.ErrShareLinkExpired),
-		errors.Is(err, vault.ErrShareLinkRevoked),
-		errors.Is(err, vault.ErrShareLinkMaxViews):
-		jsonError(w, http.StatusNotFound, "share bundle not found")
-	default:
-		jsonServerError(w, r, "redeem share bundle", err)
+	if sharePublicLimited(h.meter, w, r, token, "read", sharePublicReadsPerMinute) {
+		return
 	}
+	payload, err := h.repo.RedeemBundle(r.Context(), token, sharePassphrase(r), redeemMeta(r))
+	sharePassphraseSettled(h.meter, r, token, err)
+	if err != nil {
+		sharePublicError(w, r, "redeem share bundle", err)
+		return
+	}
+	h.enrichKeys(r.Context(), payload)
+	jsonOK(w, sharePayload{BundlePayload: payload, Usage: h.keyUsage(r.Context(), payload)})
 }

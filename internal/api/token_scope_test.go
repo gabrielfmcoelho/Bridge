@@ -29,6 +29,14 @@ func TestScopeFor(t *testing.T) {
 		{"PUT", "/api/api-catalog/{id}/key-management", "apis:keys"},
 		{"GET", "/api/services/{id}/issues", "services:read"},
 		{"DELETE", "/api/settings/role-mappings/{id}", "settings:write"},
+		// Files on share links: a received workbook is content, not metadata.
+		{"GET", "/api/share-bundles/{id}/submissions/{sid}/download", "vault:reveal"},
+		{"GET", "/api/share-bundles/{id}/submissions", "vault:read"},
+		{"PATCH", "/api/share-bundles/{id}/submissions/{sid}", "vault:write"},
+		{"POST", "/api/share-files", "vault:write"},
+		{"GET", "/api/share-files/{id}/download", "vault:read"},
+		{"GET", "/api/projects/{id}/share-bundles", "vault:read"}, // share links, not project data
+		{"GET", "/api/projects/{id}", "projects:read"},
 	} {
 		if got, ok := auth.ScopeFor(c.method, c.pattern); !ok || got != c.want {
 			t.Errorf("ScopeFor(%s %s) = %q, %v; want %q", c.method, c.pattern, got, ok, c.want)

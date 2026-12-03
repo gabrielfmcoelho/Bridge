@@ -6,7 +6,7 @@
 // happen not to trip it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isVisible, computeAbilities, type Actor } from "./scope.ts";
+import { isVisible, computeAbilities, onResponsibleSide, type Actor } from "./scope.ts";
 import type { Entidade } from "../lib/types.ts";
 
 const e = (id: number, name: string, parent_id: number | null): Entidade => ({
@@ -48,6 +48,19 @@ test("editor in GovPI sees everything below (ancestor rule)", () => {
 test("admin sees all", () => {
   assert.equal(isVisible(tree, admin, sgpPeerRequest, null), true);
   assert.equal(isVisible(tree, admin, { requester_user_id: 999, requester_entidade_id: null }, null), true);
+});
+
+test("onResponsibleSide: editors at or above the responsible entidade, and admins", () => {
+  // A project whose responsible entidade is SGA (4).
+  assert.equal(onResponsibleSide(tree, { id: 11, role: "editor", entidadeIds: [4] }, 4), true);
+  assert.equal(onResponsibleSide(tree, editorGovPI, 4), true); // above sees what below sees
+  assert.equal(onResponsibleSide(tree, editorETIPI, 4), false); // another branch
+  assert.equal(onResponsibleSide(tree, { id: 12, role: "editor", entidadeIds: [5] }, 4), false); // a sibling
+  assert.equal(onResponsibleSide(tree, viewerSGA, 4), false); // in the entidade, but a viewer
+  assert.equal(onResponsibleSide(tree, admin, 4), true);
+  // No responsible entidade: admin-only.
+  assert.equal(onResponsibleSide(tree, editorGovPI, null), false);
+  assert.equal(onResponsibleSide(tree, admin, null), true);
 });
 
 test("computeAbilities: approve requires editor+ role and approver_entidade_id in scope", () => {

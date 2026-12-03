@@ -1502,7 +1502,8 @@
     "tab": {
       "commits": "Commits",
       "wiki": "Wiki",
-      "secrets": "Segredos"
+      "secrets": "Segredos",
+      "sheets": "Planilhas"
     },
     "profileTitle": "Projeto",
     "servicesTitle": "Serviços do projeto",
@@ -3338,7 +3339,50 @@
       "exhausted": "Esgotado"
     },
     "usage": "Uso",
-    "usageWindow": "últimos 30 dias, só as requisições desta chave"
+    "usageWindow": "últimos 30 dias, só as requisições desta chave",
+    "tryAgain": "Tentar de novo",
+    "tooMany": "Muitas tentativas neste link. Aguarde {minutes} min e tente de novo.",
+    "tooManyLater": "Muitas tentativas neste link. Aguarde alguns minutos e tente de novo.",
+    "files": {
+      "tab": "Arquivos",
+      "code": "Código de conferência",
+      "download": {
+        "title": "Baixar modelos",
+        "desc": "Baixe as planilhas-modelo para preencher no seu computador.",
+        "action": "Baixar",
+        "named": "Baixar {name}"
+      },
+      "upload": {
+        "title": "Enviar planilhas preenchidas",
+        "limits": "Este link aceita até {count} arquivos, somente no formato .xlsx, com até {size} cada.",
+        "noReturn": "Depois de enviada, a planilha não pode ser baixada de volta por esta página. Guarde uma cópia no seu computador.",
+        "drop": "Arraste a planilha para cá ou clique para escolher",
+        "dropHint": "Somente .xlsx, com até {size}",
+        "change": "Clique para escolher outro arquivo",
+        "note": "Observação (opcional)",
+        "notePlaceholder": "Ex.: dados de outubro, versão corrigida",
+        "submit": "Enviar planilha",
+        "receiptTitle": "Planilha recebida",
+        "receipt": "{name}, recebida em {when}. Anote o código abaixo: ele identifica exatamente o arquivo que você enviou."
+      },
+      "sent": {
+        "title": "Já enviadas por este link",
+        "desc": "Nome, data e código de conferência de cada planilha recebida.",
+        "empty": "Nenhuma planilha enviada ainda."
+      },
+      "error": {
+        "not_xlsx": "Só são aceitas planilhas no formato .xlsx. Salve o arquivo como \"Pasta de Trabalho do Excel (.xlsx)\" e envie de novo.",
+        "has_macros": "A planilha contém macros ou conteúdo ativo (controles, objetos incorporados) e não pode ser recebida. Salve uma cópia simples em .xlsx, sem esses itens, e envie de novo.",
+        "has_external_links": "A planilha tem vínculos com outros arquivos ou conexões de dados externas e não pode ser recebida. Remova-os e envie de novo.",
+        "too_large": "O arquivo é maior que o limite deste link ({size}).",
+        "limit_reached": "Este link já recebeu todos os arquivos que aceita. Fale com quem enviou o link para liberar novos envios.",
+        "passphrase": "A senha deste link mudou. Recarregue a página e digite a nova senha.",
+        "gone": "Este link expirou ou não é mais válido. Peça um novo a quem o enviou.",
+        "busy": "Muitas tentativas em pouco tempo. Aguarde um minuto e tente de novo.",
+        "storage": "O recebimento de arquivos está indisponível no momento. Tente de novo mais tarde.",
+        "failed": "Não foi possível concluir. Verifique sua conexão e tente de novo."
+      }
+    }
   },
   "shares": {
     "title": "Compartilhamentos",
@@ -3354,7 +3398,8 @@
     "group": {
       "api": "Docs de API",
       "wiki": "Wiki",
-      "secret": "Segredos"
+      "secret": "Segredos",
+      "file": "Arquivos"
     },
     "status": {
       "live": "Ativo",
@@ -3428,7 +3473,8 @@
       "needPassphrase": "Digite a nova senha.",
       "badMaxViews": "O limite de acessos deve ser um número inteiro a partir de 1.",
       "saved": "Compartilhamento atualizado",
-      "expiryDay": "1 dia a partir de agora"
+      "expiryDay": "1 dia a partir de agora",
+      "passRequired": "Um link que recebe arquivos precisa de senha: ela pode ser trocada, não removida."
     },
     "send": {
       "action": "Enviar por e-mail",
@@ -3440,7 +3486,89 @@
       "submit": "Enviar",
       "sentTitle": "Link enviado",
       "sentCount": "Enviado para {count} endereço(s).",
-      "loggedBy": "Enviado por e-mail por {name} para {to}"
+      "loggedBy": "Enviado por e-mail por {name} para {to}",
+      "hintNoPassphrase": "Cada endereço recebe um e-mail próprio com o link, sem a senha: passe a senha por outro canal (telefone, WhatsApp). Todo envio fica registrado no histórico de acessos.",
+      "passphraseGenerated": "O Bridge gerou esta senha e ela só aparece agora. Passe-a ao destinatário por outro canal (telefone, WhatsApp): o e-mail enviado pelo Bridge leva só o link.",
+      "passphraseOwn": "Passe a senha que você definiu ao destinatário por outro canal (telefone, WhatsApp): o e-mail enviado pelo Bridge leva só o link."
+    },
+    "files": {
+      "received": "Arquivos recebidos",
+      "count": "{n} de {max}",
+      "andLog": "Arquivos recebidos e histórico",
+      "empty": "Nenhum arquivo recebido ainda.",
+      "status": {
+        "received": "Recebido",
+        "downloaded": "Baixado",
+        "processed": "Importado",
+        "rejected": "Devolvido"
+      },
+      "purgedTag": "Conteúdo expurgado",
+      "keptUntil": "conteúdo guardado até {when}",
+      "guestNote": "Observação do remetente: {note}",
+      "download": "Baixar",
+      "markProcessed": "Marcar como importado",
+      "markRejected": "Devolver para correção",
+      "batchNumber": "Número do lote de importação",
+      "batchHint": "Opcional. Fica registrado junto do arquivo.",
+      "rejectReason": "Motivo da devolução",
+      "purge": "Expurgar conteúdo",
+      "purged": "Conteúdo expurgado",
+      "purgeConfirmTitle": "Expurgar o conteúdo de \"{name}\"?",
+      "purgeConfirmMessage": "O arquivo é apagado agora e não pode ser recuperado. O registro do recebimento e o código de conferência continuam.",
+      "gone": "O conteúdo deste arquivo já foi expurgado (retenção).",
+      "noStorage": "O armazenamento de arquivos (MinIO) não está configurado. Peça a um administrador para configurá-lo em Configurações › Integrações.",
+      "templates": "Modelos",
+      "templatesDesc": "As planilhas-modelo do projeto: cada envio leva as que você escolher.",
+      "templateDrop": "Arraste os modelos para cá ou clique para escolher",
+      "templateDropHint": "Qualquer tipo de arquivo, com até 20 MB cada",
+      "templateUploading": "Enviando…",
+      "templateAdd": "Adicionar modelo",
+      "templateAdded": "Modelo adicionado",
+      "templateTooLarge": "\"{name}\" tem mais de 20 MB.",
+      "templateDeleted": "Modelo excluído",
+      "templateDeleteMessage": "O arquivo é apagado e sai de todos os envios que o incluem.",
+      "downloadNamed": "Baixar {name}",
+      "deleteNamed": "Excluir {name}"
+    },
+    "delivery": {
+      "title": "Envios por órgão",
+      "desc": "Um link por órgão: ele baixa os modelos e devolve as planilhas preenchidas.",
+      "empty": "Nenhum envio ainda. Crie um para cada órgão.",
+      "new": "Novo envio",
+      "create": "Criar envio",
+      "state": {
+        "sent": "Enviado",
+        "opened": "Aberto",
+        "received": "Arquivos recebidos",
+        "expired": "Expirado",
+        "revoked": "Revogado"
+      },
+      "lastActivity": "última atividade em {when}",
+      "noActivity": "sem atividade",
+      "needRecipient": "Informe o destinatário: um contato ou um texto livre.",
+      "badMaxFiles": "O máximo de arquivos deve ser um número inteiro de 1 a {max}.",
+      "badMaxSize": "O tamanho máximo deve ser um número inteiro de 1 a {max} MB.",
+      "titleHint": "Aparece para quem abrir o link e no e-mail.",
+      "templates": "Modelos incluídos",
+      "noTemplates": "O projeto ainda não tem modelos: o link só vai receber arquivos.",
+      "passphraseHint": "A senha de acesso é gerada pelo Bridge e mostrada uma única vez, ao criar o envio. Passe-a ao órgão por outro canal: ela nunca vai no e-mail do link.",
+      "maxFiles": "Máximo de arquivos",
+      "maxSize": "Tamanho máximo por arquivo (MB)"
+    },
+    "log": {
+      "denied": "Acesso recusado: {detail}",
+      "file_download": "Modelo baixado: {detail}",
+      "upload": "Arquivo recebido: {detail}",
+      "submission_download": "{name} baixou {detail}",
+      "submission_status": "{name} registrou {detail}",
+      "submission_purge": "{name} expurgou {detail}",
+      "retention": "A retenção automática",
+      "reason": {
+        "passphrase": "senha incorreta",
+        "expired": "link expirado",
+        "revoked": "link revogado",
+        "max_views": "limite de acessos atingido"
+      }
     }
   },
   "entidades": {

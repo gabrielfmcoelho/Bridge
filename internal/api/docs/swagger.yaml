@@ -395,6 +395,33 @@ definitions:
       meta:
         $ref: '#/definitions/api.Meta'
     type: object
+  api.ListEnvelope-vault_ShareFile:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/vault.ShareFile'
+        type: array
+      meta:
+        $ref: '#/definitions/api.Meta'
+    type: object
+  api.ListEnvelope-vault_Submission:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/vault.Submission'
+        type: array
+      meta:
+        $ref: '#/definitions/api.Meta'
+    type: object
+  api.ListEnvelope-vault_SubmissionReceipt:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/vault.SubmissionReceipt'
+        type: array
+      meta:
+        $ref: '#/definitions/api.Meta'
+    type: object
   api.Meta:
     properties:
       page:
@@ -880,6 +907,11 @@ definitions:
     type: object
   api.createBundleRequest:
     properties:
+      accepts_uploads:
+        description: |-
+          AcceptsUploads lets the guest send .xlsx files back, within the two caps
+          (0 = defaults). ProjectID ties the link to a project.
+        type: boolean
       description:
         type: string
       items:
@@ -890,6 +922,8 @@ definitions:
         type: integer
       passphrase:
         type: string
+      project_id:
+        type: integer
       recipient_contact_id:
         description: 'Who the link is for: a contact id, or free text. Both optional.'
         type: integer
@@ -898,6 +932,10 @@ definitions:
       title:
         type: string
       ttl_seconds:
+        type: integer
+      upload_max_bytes:
+        type: integer
+      upload_max_files:
         type: integer
     type: object
   api.createSecretRequest:
@@ -2933,18 +2971,30 @@ definitions:
     type: object
   api.sharePayload:
     properties:
+      accepts_uploads:
+        description: 'AcceptsUploads: the guest may send .xlsx files back, within
+          the caps.'
+        type: boolean
       api_docs:
         items:
           $ref: '#/definitions/vault.BundleAPIDocItem'
         type: array
       description:
         type: string
+      files:
+        items:
+          $ref: '#/definitions/vault.BundleFileItem'
+        type: array
       secrets:
         items:
           $ref: '#/definitions/vault.BundleSecretItem'
         type: array
       title:
         type: string
+      upload_max_bytes:
+        type: integer
+      upload_max_files:
+        type: integer
       usage:
         items:
           $ref: '#/definitions/api.shareKeyUsage'
@@ -3043,6 +3093,16 @@ definitions:
         type: boolean
       method:
         description: '"password" or "key"'
+        type: string
+    type: object
+  api.submissionStatusRequest:
+    properties:
+      note:
+        description: |-
+          Note belongs to the status: the import batch for "processed", the reason
+          for "rejected". Each status change replaces it.
+        type: string
+      status:
         type: string
     type: object
   api.telemetryFacets:
@@ -6876,6 +6936,8 @@ definitions:
         type: string
       actor_name:
         type: string
+      detail:
+        type: string
       remote_ip:
         type: string
       sent_to:
@@ -6885,6 +6947,15 @@ definitions:
         type: boolean
       user_agent:
         type: string
+    type: object
+  vault.BundleFileItem:
+    properties:
+      id:
+        type: integer
+      name:
+        type: string
+      size_bytes:
+        type: integer
     type: object
   vault.BundleItemInput:
     properties:
@@ -6955,6 +7026,11 @@ definitions:
     type: object
   vault.BundleView:
     properties:
+      accepts_uploads:
+        description: |-
+          File exchange: whether the guest may send files back and within which
+          caps, the project the link belongs to, and what has arrived so far.
+        type: boolean
       created_at:
         type: string
       created_by:
@@ -6979,7 +7055,11 @@ definitions:
       last_access_at:
         description: last guest redemption
         type: string
+      last_submission_at:
+        type: string
       max_views:
+        type: integer
+      project_id:
         type: integer
       recipient_contact_id:
         description: |-
@@ -7000,8 +7080,14 @@ definitions:
         type: boolean
       revoked_at:
         type: string
+      submission_count:
+        type: integer
       title:
         type: string
+      upload_max_bytes:
+        type: integer
+      upload_max_files:
+        type: integer
       view_count:
         type: integer
     type: object
@@ -7145,6 +7231,70 @@ definitions:
         type: string
       visibility:
         $ref: '#/definitions/models.SecretVisibility'
+    type: object
+  vault.ShareFile:
+    properties:
+      content_type:
+        type: string
+      created_at:
+        type: string
+      created_by_name:
+        type: string
+      filename:
+        type: string
+      id:
+        type: integer
+      project_id:
+        type: integer
+      sha256:
+        type: string
+      size_bytes:
+        type: integer
+    type: object
+  vault.Submission:
+    properties:
+      filename:
+        type: string
+      id:
+        type: integer
+      note:
+        type: string
+      purge_after:
+        type: string
+      purged:
+        description: 'Purged: the content is gone; the record and fingerprint remain.'
+        type: boolean
+      received_at:
+        type: string
+      remote_ip:
+        type: string
+      sha256:
+        type: string
+      size_bytes:
+        type: integer
+      status:
+        type: string
+      status_at:
+        type: string
+      status_by_name:
+        type: string
+      status_note:
+        type: string
+    type: object
+  vault.SubmissionReceipt:
+    properties:
+      filename:
+        type: string
+      id:
+        type: integer
+      note:
+        type: string
+      received_at:
+        type: string
+      sha256:
+        type: string
+      size_bytes:
+        type: integer
     type: object
 info:
   contact: {}
@@ -15194,6 +15344,49 @@ paths:
       summary: Restore a project from the trash
       tags:
       - projects
+  /api/projects/{id}/share-bundles:
+    get:
+      description: Editor on the project's responsible side — an org unit holding
+        the project's "responsible" grant is the caller's or below it — or admin;
+        anyone else gets 404, including editors who see the project through its creator
+        or global grant. Every link tied to the project, whoever created it, with
+        what each received.
+      parameters:
+      - description: Project ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Page (1-based)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (max 200); omit for every row
+        in: query
+        name: per_page
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.ListEnvelope-vault_BundleView'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: A project's share links
+      tags:
+      - share-bundles
   /api/projects/{id}/wiki:
     get:
       description: Any role. Integration and link state come back as envelope flags
@@ -18149,20 +18342,25 @@ paths:
   /api/share-bundle/{token}:
     get:
       description: 'Public, no auth; the token is the capability. Returns the resolved
-        contents, including decrypted secret payloads, and counts a view. usage holds,
-        per shared Keycloak key, its own last-30-days requests from SigNoz (absent
-        when SigNoz is off). Unknown, expired, revoked and exhausted links all answer
-        404; a missing or wrong passphrase answers 401. Sent with Cache-Control: no-store
-        and Referrer-Policy: no-referrer.'
+        contents, including decrypted secret payloads, and counts a view. "files"
+        lists the files to download (GET .../files/{id}); accepts_uploads says the
+        guest may send .xlsx files back (POST .../submissions) within upload_max_files
+        / upload_max_bytes. usage holds, per shared Keycloak key, its own last-30-days
+        requests from SigNoz (absent when SigNoz is off). Unknown, expired, revoked
+        and exhausted links all answer 404; a missing or wrong passphrase answers
+        401, and ten wrong ones lock the link for 15 minutes (429, like going past
+        60 requests a minute from one address). The passphrase goes percent-encoded
+        in the X-Share-Passphrase header, never in the URL. Sent with Cache-Control:
+        no-store and Referrer-Policy: no-referrer.'
       parameters:
       - description: Raw bundle token
         in: path
         name: token
         required: true
         type: string
-      - description: Passphrase, when the bundle has one
-        in: query
-        name: passphrase
+      - description: Passphrase, percent-encoded, when the bundle has one
+        in: header
+        name: X-Share-Passphrase
         type: string
       produces:
       - application/json
@@ -18179,7 +18377,162 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/httpx.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
       summary: Redeem a share bundle
+      tags:
+      - share-bundles
+  /api/share-bundle/{token}/files/{itemId}:
+    get:
+      description: Public, no auth; the token is the capability and the passphrase,
+        when the bundle has one, goes percent-encoded in X-Share-Passphrase. itemId
+        is a file's "id" in the redeemed "files". Same gates as redeeming (404 / 401),
+        but it counts no view. Sent as an attachment; the download is logged by file
+        name. 429 past the per-address or per-link limit.
+      parameters:
+      - description: Raw bundle token
+        in: path
+        name: token
+        required: true
+        type: string
+      - description: File item ID
+        in: path
+        name: itemId
+        required: true
+        type: integer
+      - description: Passphrase, percent-encoded
+        in: header
+        name: X-Share-Passphrase
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Download a file from a share bundle
+      tags:
+      - share-bundles
+  /api/share-bundle/{token}/submissions:
+    get:
+      description: Public, no auth; same gates as redeeming, counts no view. Name,
+        size, SHA-256, note and time of each file this link received, newest first
+        — never the content, nor what was done with it.
+      parameters:
+      - description: Raw bundle token
+        in: path
+        name: token
+        required: true
+        type: string
+      - description: Passphrase, percent-encoded
+        in: header
+        name: X-Share-Passphrase
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.ListEnvelope-vault_SubmissionReceipt'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: List what was sent through a share bundle
+      tags:
+      - share-bundles
+    post:
+      consumes:
+      - multipart/form-data
+      description: 'Public, no auth; for a bundle that accepts files. Multipart "file"
+        plus an optional "note". Only a plain .xlsx within the link''s size cap, and
+        as many files as the link accepts: refusals carry a "code" (not_xlsx, has_macros,
+        has_external_links, too_large, limit_reached). The file is stored encrypted;
+        the answer is the receipt, with the SHA-256 both sides can quote. The link''s
+        owner is mailed (once per burst). 404 for a bundle that takes no files.'
+      parameters:
+      - description: Raw bundle token
+        in: path
+        name: token
+        required: true
+        type: string
+      - description: Passphrase, percent-encoded
+        in: header
+        name: X-Share-Passphrase
+        type: string
+      - description: The .xlsx workbook
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: A note for whoever receives it
+        in: formData
+        name: note
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/vault.SubmissionReceipt'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Send a workbook back through a share bundle
       tags:
       - share-bundles
   /api/share-bundles:
@@ -18234,9 +18587,17 @@ paths:
       consumes:
       - application/json
       description: Any role; the caller must be able to access every item (secrets
-        must be personal). Answers the bundle metadata plus the raw "token" and its
-        guest "url" (/share/{token}) — shown only here. ttl_seconds < 0 means no expiry.
-        502 when a wiki item is requested but the wiki integration is unavailable.
+        must be personal; a "file" item is a share file in the caller's reach). Answers
+        the bundle metadata plus the raw "token" and its guest "url" (/share/{token})
+        — shown only here. ttl_seconds < 0 means no expiry. accepts_uploads (editor)
+        lets the guest send .xlsx files back, up to upload_max_files / upload_max_bytes
+        (0 = 10 files of 5 MB; at most 50 of 20 MB); such a link may have no items,
+        always has a passphrase of at least 12 characters — Bridge generates one when
+        none is given and answers it once in "passphrase" — and needs object storage
+        (503 without). project_id ties the link to a project on whose responsible
+        side the caller is (404 otherwise); that side then reads the link and what
+        it receives. 502 when a wiki item is requested but the wiki integration is
+        unavailable.
       parameters:
       - description: Title, lifetime, optional passphrase and items
         in: body
@@ -18270,6 +18631,10 @@ paths:
             $ref: '#/definitions/httpx.ErrorResponse'
         "502":
           description: Bad Gateway
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/httpx.ErrorResponse'
       summary: Create a share bundle
@@ -18347,10 +18712,13 @@ paths:
       - share-bundles
   /api/share-bundles/{id}/access-log:
     get:
-      description: Any role; owner or admin (others get 404). Newest first. action
-        "redeem" is an anonymous guest opening (time, best-effort IP, user agent,
-        whether a passphrase was used); action "reveal" is an admin reading the link
-        back (actor_name).
+      description: 'Any role; owner, admin, or an editor on the responsible side of
+        the link''s project (others get 404). Newest first. action "redeem" is an
+        anonymous guest opening (time, caller IP, user agent, whether a passphrase
+        was used); "denied" a refused guest attempt (detail: passphrase, expired,
+        revoked, max_views); "reveal" an admin reading the link back (actor_name);
+        "send" a mail (sent_to); file_download, upload, submission_download, submission_status
+        and submission_purge carry the file name in detail.'
       parameters:
       - description: Bundle ID
         in: path
@@ -18393,9 +18761,10 @@ paths:
       - application/json
       description: 'Any role; owner or admin (others get 404). Partial: an omitted
         field keeps its value. recipient_contact_id 0 clears the contact; passphrase
-        "" removes it (a new one is hashed for redeem and stored encrypted for the
-        admin reveal). Token/URL, items, expiry and view count are kept — items have
-        PUT .../items, validity PATCH .../{id}.'
+        "" removes it (400 on a link that accepts files, whose passphrase can only
+        change to one of at least 12 characters; a new one is hashed for redeem and
+        stored encrypted for the admin reveal). Token/URL, items, expiry and view
+        count are kept — items have PUT .../items, validity PATCH .../{id}.'
       parameters:
       - description: Bundle ID
         in: path
@@ -18525,11 +18894,12 @@ paths:
       consumes:
       - application/json
       description: Any role; owner or admin (others get 404). Mails the link and its
-        passphrase, one message per address, to "emails" or, when omitted, the recipient
-        contact's email. Each address mailed is recorded in the access log (action
-        "send"). Always 200 once sending starts, with a per-address {email, sent,
-        error?}. 400 when no valid address; 409 when the link is not live or predates
-        stored links; 503 when SMTP is not configured.
+        passphrase — never the passphrase of a link that accepts files, which the
+        sender passes on by another channel —, one message per address, to "emails"
+        or, when omitted, the recipient contact's email. Each address mailed is recorded
+        in the access log (action "send"). Always 200 once sending starts, with a
+        per-address {email, sent, error?}. 400 when no valid address; 409 when the
+        link is not live or predates stored links; 503 when SMTP is not configured.
       parameters:
       - description: Bundle ID
         in: path
@@ -18573,6 +18943,178 @@ paths:
           schema:
             $ref: '#/definitions/httpx.ErrorResponse'
       summary: Email a share bundle's link and passphrase
+      tags:
+      - share-bundles
+  /api/share-bundles/{id}/submissions:
+    get:
+      description: The link's owner, an admin, or an editor on the responsible side
+        of the link's project (others get 404). Newest first; a purged file keeps
+        its row and fingerprint.
+      parameters:
+      - description: Bundle ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Page (1-based)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (max 200); omit for every row
+        in: query
+        name: per_page
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.ListEnvelope-vault_Submission'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Files a share link received
+      tags:
+      - share-bundles
+  /api/share-bundles/{id}/submissions/{sid}:
+    delete:
+      description: 'The link''s owner or an admin (others get 404, the project''s
+        side included: it reads, it does not destroy). Deletes the content; the row
+        and its fingerprint stay.'
+      parameters:
+      - description: Bundle ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Submission ID
+        in: path
+        name: sid
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Purge a received file now
+      tags:
+      - share-bundles
+    patch:
+      consumes:
+      - application/json
+      description: 'Same callers as the list. status is received, downloaded, processed
+        (imported: note holds e.g. the batch number) or rejected (returned for correction:
+        note says why); the note is replaced with each change. "processed" starts
+        the short retention: the content is purged 30 days later, and 60 days after
+        receipt at the latest.'
+      parameters:
+      - description: Bundle ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Submission ID
+        in: path
+        name: sid
+        required: true
+        type: integer
+      - description: Status and note
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.submissionStatusRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/vault.Submission'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Record what was done with a received file
+      tags:
+      - share-bundles
+  /api/share-bundles/{id}/submissions/{sid}/download:
+    get:
+      description: Same callers as the list. Sent as an attachment; every download
+        is written to the link's access log with the caller, and a file nobody had
+        touched becomes "downloaded". 410 when the content was purged.
+      parameters:
+      - description: Bundle ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Submission ID
+        in: path
+        name: sid
+        required: true
+        type: integer
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "410":
+          description: Gone
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Download a file a share link received
       tags:
       - share-bundles
   /api/share-bundles/reissue:
@@ -18647,6 +19189,153 @@ paths:
       summary: Revoke every share bundle
       tags:
       - share-bundles
+  /api/share-files:
+    get:
+      description: 'Editor. With project_id: that project''s set, for its responsible
+        side (404 otherwise). Without: the caller''s own project-less files (an admin:
+        everyone''s).'
+      parameters:
+      - description: Project
+        in: query
+        name: project_id
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.ListEnvelope-vault_ShareFile'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: List the files to hand out on share links
+      tags:
+      - share-files
+    post:
+      consumes:
+      - multipart/form-data
+      description: Editor. Multipart "file" (any type, up to 20 MB), stored encrypted
+        in object storage. With "project_id" it joins that project's set and the caller
+        must be on the project's responsible side (404 otherwise); without, it is
+        the caller's own. 503 when object storage (MinIO) is not configured.
+      parameters:
+      - description: The file
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: Project whose set it joins
+        in: formData
+        name: project_id
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/vault.ShareFile'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Add a file to hand out on share links
+      tags:
+      - share-files
+  /api/share-files/{id}:
+    delete:
+      description: Editor; same reach as the download (404 otherwise). The content
+        is deleted and the file drops out of every link that carried it.
+      parameters:
+      - description: File ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Delete a file kept for share links
+      tags:
+      - share-files
+  /api/share-files/{id}/download:
+    get:
+      description: Editor; the file must be in the caller's reach (own, or of a project
+        on whose responsible side they are), else 404. Sent as an attachment.
+      parameters:
+      - description: File ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Download a file kept for share links
+      tags:
+      - share-files
   /api/ssh/create-remote-user/{slug}:
     post:
       consumes:
