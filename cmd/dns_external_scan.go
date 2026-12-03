@@ -52,8 +52,13 @@ instead of resolving.`,
 		if base == "" || token == "" {
 			return fmt.Errorf("%s needs BRIDGE_URL and BRIDGE_TOKEN", extScanEnvFile)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
+		// Each call to Bridge has its own minute; the lookups have theirs, so
+		// a slow resolver can't eat the time left to post.
+		call := func(method, path string, in, out any) error {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			return bridgeJSON(ctx, method, base+path, token, in, out)
+		}
 
 		var payload struct {
 			Items []service.ExternalScanItem `json:"items"`
@@ -72,15 +77,28 @@ instead of resolving.`,
 					Domain string `json:"domain"`
 				} `json:"data"`
 			}
-			if err := bridgeJSON(ctx, http.MethodGet, base+"/api/dns", token, nil, &list); err != nil {
+			if err := call(http.MethodGet, "/api/dns", nil, &list); err != nil {
 				return err
 			}
 			domains := make([]string, len(list.Data))
 			for i, d := range list.Data {
 				domains[i] = d.Domain
 			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+			defer cancel()
+			fmt.Fprintf(os.Stderr, "resolving %d names (a failing lookup takes up to 20 s)\n", len(domains))
+			done := 0
 			var unresolved []string
-			payload.Items, unresolved = service.ExternalTargets(ctx, domains)
+			payload.Items, unresolved = service.ExternalTargets(ctx, domains, func(domain, target string, ok bool) {
+				done++
+				switch {
+				case !ok:
+					target = "lookup failed, left as it was"
+				case target == "":
+					target = "not public"
+				}
+				fmt.Fprintf(os.Stderr, "[%3d/%d] %s -> %s\n", done, len(domains), domain, target)
+			})
 			if len(unresolved) > 0 {
 				sort.Strings(unresolved)
 				fmt.Fprintf(os.Stderr, "note: %d name(s) could not be looked up (resolver error) and are left as they were: %s\n", len(unresolved), strings.Join(unresolved, ", "))
@@ -106,7 +124,7 @@ instead of resolving.`,
 			return enc.Encode(payload)
 		}
 		var sum service.ExternalScanSummary
-		if err := bridgeJSON(ctx, http.MethodPost, base+"/api/dns/external-scan", token, payload, &sum); err != nil {
+		if err := call(http.MethodPost, "/api/dns/external-scan", payload, &sum); err != nil {
 			return err
 		}
 		byTarget := map[string]int{}

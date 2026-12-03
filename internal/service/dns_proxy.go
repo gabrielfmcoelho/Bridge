@@ -94,7 +94,8 @@ func (s *DNSService) RecordExternalScan(ctx context.Context, items []ExternalSca
 // literals are skipped. A name the DNS says does not exist keeps an empty
 // target; one whose lookup failed (resolver down, timeout) comes back in
 // unresolved instead, so a flaky connection never records "not public".
-func ExternalTargets(ctx context.Context, domains []string) (items []ExternalScanItem, unresolved []string) {
+// onDone, when set, is called once per name as it finishes (serialized).
+func ExternalTargets(ctx context.Context, domains []string, onDone func(domain, target string, ok bool)) (items []ExternalScanItem, unresolved []string) {
 	items = make([]ExternalScanItem, 0, len(domains))
 	var (
 		mu  sync.Mutex
@@ -112,6 +113,9 @@ func ExternalTargets(ctx context.Context, domains []string) (items []ExternalSca
 			target, ok := resolveSure(ctx, host)
 			mu.Lock()
 			defer mu.Unlock()
+			if onDone != nil {
+				onDone(domain, target, ok)
+			}
 			if ok {
 				items = append(items, ExternalScanItem{Domain: domain, Target: target})
 			} else {
@@ -123,10 +127,10 @@ func ExternalTargets(ctx context.Context, domains []string) (items []ExternalSca
 	return items, unresolved
 }
 
-// resolveSure is resolve with a verdict: ok is false when three tries all
-// ended in a lookup error other than "no such host".
+// resolveSure is resolve with a verdict: ok is false when both tries ended in
+// a lookup error other than "no such host" (20 s at worst).
 func resolveSure(ctx context.Context, host string) (target string, ok bool) {
-	for range 3 {
+	for range 2 {
 		if _, target = resolve(ctx, host); target != "" {
 			return target, true
 		}

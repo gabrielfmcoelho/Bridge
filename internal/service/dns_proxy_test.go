@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -182,7 +183,13 @@ func TestInternalAnswers(t *testing.T) {
 func TestExternalTargets_LookupErrorIsNotAnAnswer(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // every lookup fails, none with "no such host"
-	items, unresolved := service.ExternalTargets(ctx, []string{"portal.pi.gov.br", "10.0.0.1"})
+	var seen []string
+	items, unresolved := service.ExternalTargets(ctx, []string{"portal.pi.gov.br", "10.0.0.1"}, func(domain, _ string, ok bool) {
+		seen = append(seen, fmt.Sprintf("%s %v", domain, ok))
+	})
+	if !reflect.DeepEqual(seen, []string{"portal.pi.gov.br false"}) {
+		t.Fatalf("onDone saw %v; want one call for the looked-up name", seen)
+	}
 	if len(items) != 0 || !reflect.DeepEqual(unresolved, []string{"portal.pi.gov.br"}) {
 		t.Fatalf("items = %+v, unresolved = %v; want no item and the name unresolved", items, unresolved)
 	}
