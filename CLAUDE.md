@@ -614,6 +614,32 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   when it resolved nowhere. Never stored, so an alias edit re-labels every
   record at once. `?proxy=` filters by alias, `outros` or `none`; the aliases
   `outros` / `none` are reserved.
+- Proxies and gateways in the topology (`internal/api/graph_handlers.go`,
+  `frontend/src/lib/topology.ts`): a host whose address (`hostname`) is a proxy
+  alias's target **is** that proxy — no field marks it. Its graph node carries
+  `proxy: <alias>` (card, profile and node show it; `useHostProxy`), and every
+  DNS record gets an `enters through` edge to its proxy's host
+  (`GraphLinks.DNSProxyHost`). Focused views show the focus node plus its
+  neighbours, then what stands in front of what is shown: the proxy host of
+  each DNS record and the service with a `proxies to` edge into each service
+  (`focusSet`'s `front`, one hop). Services can be boxed by `manager`
+  (`serviceManager`: Coolify when its sync knows the resource, else the
+  orchestrator tool set by hand).
+- APISIX in the scan (`internal/sshtest/apisix.go`, part of the web probe): each
+  running node — an OpenResty master whose `-p` prefix holds `apisix/` — is
+  asked its **Control API** on localhost (address read from the generated
+  `nginx.conf`; it needs no key — the Admin API's key in `conf/config.yaml` is
+  never read). The node's own `resty` fetches and keeps only where each route
+  goes; **plugin config never leaves the VM** (client secrets, keys). It
+  becomes a web server of kind `apisix`: route host → site (`_` when none),
+  uri → location, upstream nodes → targets, so `RecordWebDNS` and `web_routes`
+  treat it like Kong. An upstream with `pass_host: rewrite` targets its
+  `upstream_host` (the node is a shared reverse proxy, the name is the
+  application). A target written as a name resolves through that name's DNS
+  record first (`remoteIndex.byName`: its one linked service and host), before
+  the address-and-port rule — for every web server kind. The tests run the
+  script's Lua with Kong's `resty` against a stand-in Control API; it has not
+  run against a live APISIX node.
 - List endpoints return `{data, meta:{page,per_page,total}}`
   (`internal/api/list.go`), unwrapped client-side by `getList` /
   `getListPaginated` in `frontend/src/lib/api.ts`.

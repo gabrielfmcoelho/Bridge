@@ -15,12 +15,14 @@ import Icon from "@/components/ui/Icon";
 import IconButton from "@/components/ui/IconButton";
 import { QuickLookOutlet } from "./HostQuickLook";
 import { openQuickLook } from "./quickLookStore";
+import { useHostProxy } from "@/hooks/useHostProxy";
 import type { Host } from "@/lib/types";
 
 export default function HostCard({ host }: { host: Host }) {
   const { t } = useLocale();
   const { roleOf, colorOf } = useSituacao();
   const situacaoColor = colorOf(host.situacao);
+  const proxy = useHostProxy()(host.hostname);
   const sr = host.scan_resources;
   // A scan that returned "permission denied" etc. counts as no data.
   const clean = !!(host.has_scan && sr &&
@@ -52,7 +54,7 @@ export default function HostCard({ host }: { host: Host }) {
         <CardHeader
           titleFont="display"
           title={host.nickname}
-          subtitle={host.oficial_slug}
+          subtitle={proxy ? `${host.oficial_slug} · ${t("dns.proxy")} ${proxy}` : host.oficial_slug}
           status={<SituacaoText situacao={host.situacao} />}
           description={host.description}
           corner={

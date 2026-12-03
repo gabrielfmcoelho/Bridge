@@ -1,16 +1,22 @@
 // Topology view: what the graph shows for a focused asset (or the whole map),
 // which hosts keep their other services collapsed, and how services group by
-// stack / Coolify environment / Coolify project. Pure and runtime-import free
+// stack / Coolify environment / Coolify project / manager. Pure and runtime-import free
 // (Node runs src/lib/topology.test.ts directly).
 import type { GraphData, GraphEdge, GraphNode } from "./types";
 
-export type GroupBy = "stack" | "environment" | "coolifyProject" | "none";
+export type GroupBy = "stack" | "environment" | "coolifyProject" | "manager" | "none";
 
 export const GROUP_FIELD: Record<Exclude<GroupBy, "none">, string> = {
   stack: "coolify_stack",
   environment: "coolify_environment",
   coolifyProject: "coolify_project",
+  // What runs the service's lifecycle (Coolify, portainer, ...): one box each.
+  manager: "manager",
 };
+
+/** Edge labels the focused view follows one hop further (see focusSet). */
+export const ENTERS_THROUGH = "enters through";
+export const PROXIES_TO = "proxies to";
 
 /** Hosts with more services than this start collapsed on the full map. */
 export const COLLAPSE_ABOVE = 8;
@@ -45,8 +51,10 @@ export interface ViewOptions {
 }
 
 /** The asset plus what is related to it, typed by what it is — never the
- *  other services of its host (those stay collapsed in the host card). */
-function focusSet(focus: string, type: Map<string, string>, adj: Map<string, Set<string>>): Set<string> {
+ *  other services of its host (those stay collapsed in the host card). Then
+ *  what stands in front of what is shown: the proxy host of each DNS record
+ *  and the gateway of each service (`front`: node → the nodes in front of it). */
+function focusSet(focus: string, type: Map<string, string>, adj: Map<string, Set<string>>, front: Map<string, Set<string>>): Set<string> {
   const near = adj.get(focus) ?? new Set<string>();
   const keep = new Set<string>([focus, ...near]);
   const t = type.get(focus);
@@ -58,6 +66,7 @@ function focusSet(focus: string, type: Map<string, string>, adj: Map<string, Set
   };
   if (t === "host" || t === "dns") extend(["project"]);
   if (t === "project") extend(["host", "dns"]);
+  for (const id of [...keep]) front.get(id)?.forEach((n) => keep.add(n));
   return keep;
 }
 
@@ -69,10 +78,18 @@ export function buildTopologyView(graph: GraphData, opts: ViewOptions = {}): Top
     if (!adj.has(a)) adj.set(a, new Set());
     adj.get(a)!.add(b);
   };
+  // dns -> its proxy host; service <- the service proxying to it.
+  const front = new Map<string, Set<string>>();
+  const inFront = (of: string, n: string) => {
+    if (!front.has(of)) front.set(of, new Set());
+    front.get(of)!.add(n);
+  };
   for (const e of graph.edges) {
     if (!type.has(e.source) || !type.has(e.target)) continue;
     link(e.source, e.target);
     link(e.target, e.source);
+    if (e.label === ENTERS_THROUGH) inFront(e.source, e.target);
+    else if (e.label === PROXIES_TO && type.get(e.source) === "service") inFront(e.target, e.source);
   }
   const servicesOf = (host: string) => [...(adj.get(host) ?? [])].filter((id) => type.get(id) === "service");
   const isExpanded = (host: string, byDefault: boolean) => expandAll || (overrides[host] ?? byDefault);
@@ -81,7 +98,7 @@ export function buildTopologyView(graph: GraphData, opts: ViewOptions = {}): Top
   let visible: Set<string>;
 
   if (focus && type.has(focus)) {
-    const base = focusSet(focus, type, adj);
+    const base = focusSet(focus, type, adj, front);
     visible = new Set(base);
     for (const host of base) {
       if (type.get(host) !== "host") continue;

@@ -429,8 +429,16 @@ export type KongNode = {
   upstreams?: { name: string; targets?: { target: string; health?: string }[] }[];
 };
 
+/** An APISIX node the scan reached through its Control API (web server kind "apisix"). */
+export type APISIXNode = {
+  prefix: string;
+  version?: string;
+  routes: number;
+  upstreams: number;
+};
+
 export type WebServer = {
-  kind: "nginx" | "apache" | "php-fpm" | "kong";
+  kind: "nginx" | "apache" | "php-fpm" | "kong" | "apisix";
   container?: string;
   container_id?: string;
   container_image?: string;
@@ -441,6 +449,8 @@ export type WebServer = {
   error?: string;
   /** Kong only: the node's status; its routes are the sites. */
   kong?: KongNode;
+  /** The node (kind "apisix" only); its routes are `sites`. */
+  apisix?: APISIXNode;
 };
 
 export type WebSite = {

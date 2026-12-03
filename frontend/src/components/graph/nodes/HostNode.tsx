@@ -26,6 +26,12 @@ export default function HostNode({ data }: NodeProps) {
         {(data.hostname as string) && (
           <p className="text-2xs truncate font-mono" style={{ color: "var(--text-muted)" }}>{data.hostname as string}</p>
         )}
+        {(data.proxy as string) && (
+          // The entry point a proxy alias names (DNS list › Apelidos de proxy).
+          <span className="mt-1.5 inline-flex items-center px-1.5 py-0.5 rounded-[var(--radius-sm)] text-2xs font-medium text-[var(--info)] bg-[var(--info)]/10">
+            {t("dns.proxy")} · {data.proxy as string}
+          </span>
+        )}
         {toggle && onToggle && (
           <button
             type="button"

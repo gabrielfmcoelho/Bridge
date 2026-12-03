@@ -7,6 +7,7 @@ import Tag from "@/components/ui/Tag";
 import { MarkdownContent } from "@/components/ui/MarkdownEditor";
 import ResponsaveisSection from "@/components/inventory/ResponsaveisSection";
 import PasswordField from "./PasswordField";
+import { useHostProxy } from "@/hooks/useHostProxy";
 import type { Host, HostResponsavel } from "@/lib/types";
 
 /**
@@ -36,12 +37,15 @@ export default function HostProfile({
   t: (key: string) => string;
 }) {
   const block = "pt-4 mt-4 border-t border-[var(--border-subtle)]";
+  const proxy = useHostProxy()(host.hostname);
   return (
     <div className="space-y-5">
       <SectionCard title={t("host.profileTitle")}>
         <div className="grid grid-cols-2 gap-4">
           <Field label={t("host.hostname")} value={host.hostname} mono />
           <Field label={t("host.hospedagem")} value={host.hospedagem} />
+          {/* The entry point a proxy alias names: its target is this address. */}
+          {proxy && <Field label={t("dns.proxy")} value={proxy} />}
         </div>
 
         <div className={block}>

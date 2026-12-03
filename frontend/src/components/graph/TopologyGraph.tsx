@@ -17,7 +17,7 @@ import "@xyflow/react/dist/style.css";
 import dagre from "@dagrejs/dagre";
 import { useRouter } from "next/navigation";
 import type { GraphData } from "@/lib/types";
-import { buildTopologyView, type GroupBy, type TopologyView } from "@/lib/topology";
+import { buildTopologyView, ENTERS_THROUGH, PROXIES_TO, type GroupBy, type TopologyView } from "@/lib/topology";
 import { useLocale } from "@/contexts/LocaleContext";
 import { ICON_PATHS } from "@/lib/icon-paths";
 import ToolbarSelect from "@/components/ui/ToolbarSelect";
@@ -149,7 +149,7 @@ function getLayoutedElements(view: TopologyView, onToggleHost: (id: string) => v
     label: edge.label,
     animated: !edge.derived,
     // Only web routes have a direction worth drawing: proxy → backend.
-    ...(edge.label === "proxies to" ? { markerEnd: { type: MarkerType.ArrowClosed, color: "var(--border-strong)" } } : {}),
+    ...(edge.label === PROXIES_TO || edge.label === ENTERS_THROUGH ? { markerEnd: { type: MarkerType.ArrowClosed, color: "var(--border-strong)" } } : {}),
     style: { stroke: "var(--border-strong)", ...(edge.derived ? { strokeDasharray: "4 4" } : {}) },
     labelStyle: { fill: "var(--text-muted)", fontSize: 10, fontFamily: "var(--font-mono)" },
   }));
@@ -180,6 +180,7 @@ export default function TopologyGraph({ data, className }: { data: GraphData; cl
     { value: "stack" as const, label: t("topology.groupStack") },
     { value: "environment" as const, label: t("topology.groupEnvironment") },
     { value: "coolifyProject" as const, label: t("topology.groupCoolifyProject") },
+    { value: "manager" as const, label: t("topology.groupManager") },
     { value: "none" as const, label: t("topology.groupNone") },
   ];
   const canExpandAll = !data.focus && Object.values(view.hosts).some((h) => !h.expanded);

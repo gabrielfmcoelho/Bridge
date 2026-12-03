@@ -29,3 +29,22 @@ func TestDerivedProjectEdges(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceManager(t *testing.T) {
+	for _, c := range []struct {
+		svc  models.Service
+		want string
+	}{
+		{models.Service{CoolifyResourceUUID: "abc"}, "Coolify"},
+		{models.Service{CoolifyProject: "4. Trin"}, "Coolify"},
+		{models.Service{OrchestratorTool: "coolify"}, "Coolify"},
+		{models.Service{OrchestratorTool: "portainer"}, "portainer"},
+		{models.Service{OrchestratorTool: "none"}, ""},
+		{models.Service{OrchestratorTool: "manual"}, ""},
+		{models.Service{}, ""},
+	} {
+		if got := serviceManager(c.svc); got != c.want {
+			t.Errorf("serviceManager(%+v) = %q; want %q", c.svc, got, c.want)
+		}
+	}
+}

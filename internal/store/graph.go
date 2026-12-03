@@ -26,6 +26,7 @@ type GraphLinks struct {
 	DBProject      []LinkPair // database_id -> project_id
 	ServiceProxies []LinkPair // web_routes: proxy service_id -> target service_id
 	HostProxies    []LinkPair // web_routes: proxy host_id -> target host_id (another host)
+	DNSProxyHost   []LinkPair // dns_id -> the host its proxy alias stands for
 }
 
 // ByFrom groups pairs as from -> []to.
@@ -78,6 +79,13 @@ func (r *GraphRepo) Links(ctx context.Context) (GraphLinks, error) {
 		{&g.DBProject, `SELECT database_id, project_id FROM database_project_links`},
 		{&g.ServiceProxies, `SELECT DISTINCT proxy_service_id, target_service_id FROM web_routes WHERE proxy_service_id IS NOT NULL AND target_service_id IS NOT NULL AND proxy_service_id <> target_service_id`},
 		{&g.HostProxies, `SELECT DISTINCT proxy_host_id, target_host_id FROM web_routes WHERE target_host_id IS NOT NULL AND target_host_id <> proxy_host_id`},
+		// A proxy alias stands for a host when one of its targets is that
+		// host's address (hosts.hostname): the record's proxy (dnsProxyExpr)
+		// names the alias, the alias's targets name the machine.
+		{&g.DNSProxyHost, `SELECT DISTINCT dns_records.id, h.id FROM dns_records
+			JOIN dns_proxy_aliases pa ON pa.alias = ` + dnsProxyExpr + `
+			JOIN hosts h ON lower(h.hostname) = pa.target
+			WHERE dns_records.deleted_at IS NULL`},
 	} {
 		rows, err := r.db.QueryContext(ctx, q.from)
 		if err != nil {
