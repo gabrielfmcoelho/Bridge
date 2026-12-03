@@ -1,8 +1,8 @@
 package service_test
 
 import (
-	"encoding/json"
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"sort"
@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/gabrielfmcoelho/ssh-config-manager/internal/dbtest"
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/database"
+	"github.com/gabrielfmcoelho/ssh-config-manager/internal/dbtest"
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/models"
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/service"
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/sshtest"
@@ -167,7 +167,10 @@ func TestRecordWebDNS(t *testing.T) {
 		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 		return ids
 	}
-	sorted := func(ids ...int64) []int64 { sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] }); return ids }
+	sorted := func(ids ...int64) []int64 {
+		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+		return ids
+	}
 	check := func(domain string, want []int64) {
 		t.Helper()
 		if got := services(domain); !reflect.DeepEqual(got, want) {
@@ -585,4 +588,77 @@ func TestRecordWebDNSRoutesKeepUnreadable(t *testing.T) {
 		sshtest.WebServer{Kind: "nginx", Container: "app", Error: "config unreadable"}); !reflect.DeepEqual(got, []string{"/a2", "/b"}) {
 		t.Fatalf("second scan = %v, want /a replaced by /a2 and the unreadable container's /b kept", got)
 	}
+}
+
+// An APISIX route whose upstream rewrites the Host targets the application's
+// name: it resolves through that name's DNS record to the app, not to the
+// shared reverse proxy owning port 80 on the VM. A backend scan keeps it so.
+func TestRecordWebDNSAPISIXByName(t *testing.T) {
+	d, p, _, _ := remoteSetup(t)
+	ctx := context.Background()
+	sys := store.WithSystemScope(ctx)
+	u := &models.Host{Nickname: "apps", OficialSlug: "apps", Hostname: "10.0.0.11", Situacao: "active"}
+	if err := store.NewHostRepo(d.SQL).Create(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	backend := []sshtest.ContainerInfo{
+		{ID: "aaaaaaaaaaaa", Name: "traefik", Image: "traefik:v3", Status: "Up 1 hour"},
+		{ID: "bbbbbbbbbbbb", Name: "app-api", Image: "app:1", Status: "Up 1 hour"},
+	}
+	uInfo := sshtest.VMInfo{ParsedContainers: backend, PortOwners: []sshtest.PortOwner{{Port: 80, OwnerType: "container", OwnerName: "traefik"}}}
+	b, _ := json.Marshal(uInfo)
+	if err := store.NewHostScanRepo(d.SQL).Create(ctx, u.ID, string(b)); err != nil {
+		t.Fatal(err)
+	}
+	on := reconcileHost(t, d, u, store.DiscoveredInventory{Containers: backend, ContainersKnown: true})
+	traefik, app := on["traefik"], on["app-api"]
+	gateway := []sshtest.ContainerInfo{{ID: "cccccccccccc", Name: "apisix", Image: "apache/apisix:3.13.0-debian", Status: "Up 1 hour"}}
+	apisix := reconcileHost(t, d, p, store.DiscoveredInventory{Containers: gateway, ContainersKnown: true})["apisix"]
+	if traefik == 0 || app == 0 || apisix == 0 {
+		t.Fatalf("services traefik=%d app=%d apisix=%d", traefik, app, apisix)
+	}
+	rec := models.DNSRecord{Domain: "api-app.example", Situacao: "active"}
+	dns := store.NewDNSRepo(d.SQL)
+	if err := dns.Create(ctx, &rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := dns.SetServiceLinks(sys, rec.ID, []int64{app}); err != nil {
+		t.Fatal(err)
+	}
+	if err := dns.SetHostLinks(sys, rec.ID, []int64{u.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	info := sshtest.VMInfo{ParsedContainers: gateway, WebServers: []sshtest.WebServer{{Kind: "apisix", Container: "apisix",
+		APISIX: &sshtest.APISIXNode{Prefix: "/usr/local/apisix", Routes: 2},
+		Sites: []sshtest.WebSite{{Names: []string{"_"},
+			Proxy: []string{"http://api-app.example:80", "http://10.0.0.11:80"},
+			Locations: []sshtest.WebLocation{
+				{Path: "/app/*", Proxy: []string{"http://api-app.example:80"}},
+				{Path: "/raw/*", Proxy: []string{"http://10.0.0.11:80"}},
+			}}}}}}
+	sum, err := service.RecordWebDNS(ctx, d.SQL, p, info, nil)
+	if err != nil || sum.Routes != 2 || sum.RoutesUnresolved != 0 {
+		t.Fatalf("sum=%+v err=%v, want 2 resolved routes", sum, err)
+	}
+	check := func(when string) {
+		t.Helper()
+		out, _ := store.NewWebRouteRepo(d.SQL).Outbound(ctx, p.ID)
+		got := map[string][3]int64{}
+		for _, r := range out {
+			got[r.Path] = [3]int64{r.ProxyServiceID, r.TargetHostID, r.TargetServiceID}
+		}
+		want := map[string][3]int64{
+			"/app/*": {apisix, u.ID, app},     // by name: the application
+			"/raw/*": {apisix, u.ID, traefik}, // by address: whoever owns the port
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: routes = %v, want %v", when, got, want)
+		}
+	}
+	check("after the gateway's scan")
+	if _, err := service.LinkInboundRoutes(ctx, d.SQL, u, uInfo, nil); err != nil {
+		t.Fatal(err)
+	}
+	check("after the backend's scan")
 }

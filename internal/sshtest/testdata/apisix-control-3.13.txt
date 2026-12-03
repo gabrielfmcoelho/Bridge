@@ -1,0 +1,6 @@
+@@apisix
+@prefix /usr/local/apisix
+@version 3.13.0
+@routes [{"id":"imoveis","uri":"\/imoveis\/*","upstream":{"scheme":"http","pass_host":"rewrite","upstream_host":"api-imoveis.sead.pi.gov.br","nodes":[{"weight":1,"host":"10.153.1.38","port":80}]},"status":1,"name":"imoveis"},{"id":"gestor","uris":["\/gestor","\/gestor\/*"],"upstream_id":"gestor"},{"id":"token","uri":"\/token"}]
+@upstreams [{"scheme":"http","pass_host":"rewrite","id":"gestor","upstream_host":"api-gestor.10.0.122.91.sslip.io","nodes":[{"weight":1,"host":"10.0.122.91","port":80}]}]
+@services {}

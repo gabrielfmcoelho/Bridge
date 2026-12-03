@@ -558,15 +558,46 @@ func (r *remoteIndex) portServices(ctx context.Context, hostID int64) (map[int]i
 	return m, nil
 }
 
-// target resolves one destination: the only live host with that address
-// (0 when none or several) and the service owning the port in its latest scan.
+// target resolves one destination. A name Bridge inventories goes first
+// (byName): behind a shared reverse proxy the name, not the port, says which
+// application answers. Otherwise the only live host with that address (0
+// when none or several) and the service owning the port in its latest scan.
 func (r *remoteIndex) target(ctx context.Context, addr string, port int) (hostID, svcID int64, err error) {
+	if net.ParseIP(addr) == nil {
+		if hostID, svcID, err = r.byName(ctx, addr); err != nil || svcID != 0 {
+			return hostID, svcID, err
+		}
+	}
 	hs, err := r.hostsFor(ctx, addr)
 	if err != nil || len(hs) != 1 {
 		return 0, 0, err
 	}
 	ports, err := r.portServices(ctx, hs[0].ID)
 	return hs[0].ID, ports[port], err
+}
+
+// byName resolves a target written as a domain through its DNS record: the
+// record's one linked service, and its one linked host (0 when it has
+// several). No verdict (0, 0) when the record is missing, trashed, or links
+// several services — a gateway's name, say.
+func (r *remoteIndex) byName(ctx context.Context, name string) (hostID, svcID int64, err error) {
+	dns := store.NewDNSRepo(r.db)
+	id, found, trashed, err := dns.IDByDomain(ctx, name)
+	if err != nil || !found || trashed {
+		return 0, 0, err
+	}
+	svcs, err := dns.ServiceIDs(ctx, id)
+	if err != nil || len(svcs) != 1 {
+		return 0, 0, err
+	}
+	hosts, err := dns.HostIDs(ctx, id)
+	if err != nil {
+		return 0, 0, err
+	}
+	if len(hosts) == 1 {
+		hostID = hosts[0]
+	}
+	return hostID, svcs[0], nil
 }
 
 func (r *remoteIndex) resolve(ctx context.Context, targets []remoteTarget) (hostIDs, svcIDs []int64, err error) {

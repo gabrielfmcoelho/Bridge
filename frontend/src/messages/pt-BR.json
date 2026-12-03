@@ -3152,6 +3152,7 @@
       "kongDbUnreachable": "banco inacessível",
       "kongFailingTargets": "destinos com falha: {count}",
       "kongCounts": "{services} serviços · {routes} rotas",
+      "apisixCounts": "{routes} rotas · {upstreams} upstreams",
       "kongTraffic": "Tráfego",
       "kongTrafficValue": "{connections} conexões ativas · {requests} requisições",
       "kongProxyPorts": "Portas do proxy",

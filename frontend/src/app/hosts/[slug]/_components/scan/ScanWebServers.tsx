@@ -10,7 +10,7 @@ import { TrafficDetails, TrafficHeadline } from "./ScanTraffic";
 import { CodeChips, CodeDetails } from "./ScanCode";
 import { Detail, Row, Rows, SubBlock, type T } from "./shared";
 
-const KIND_LABEL: Record<WebServer["kind"], string> = { nginx: "nginx", apache: "Apache", "php-fpm": "PHP-FPM", kong: "Kong" };
+const KIND_LABEL: Record<WebServer["kind"], string> = { nginx: "nginx", apache: "Apache", "php-fpm": "PHP-FPM", kong: "Kong", apisix: "APISIX" };
 
 /**
  * nginx / Apache / PHP-FPM found by the scan — on the host or in a container —
@@ -55,6 +55,12 @@ function ServerBlock({ server: s, servers, facts, linked, t }: {
     <SubBlock title={`${KIND_LABEL[s.kind] ?? s.kind} · ${where}`} aside={s.stopped ? t("scan.web.stopped") : s.container_image}>
       {s.error && <p className="text-xs text-[var(--warning)] mb-2 break-all">{s.error}</p>}
       {s.kong && !s.error && <Rows><KongRow k={s.kong} t={t} /></Rows>}
+      {s.apisix && !s.error && (
+        <p className="text-xs mb-2 flex items-center gap-2">
+          <span className="font-mono text-[var(--text-primary)]">APISIX {s.apisix.version}</span>
+          <span className="ml-auto text-[var(--text-muted)]">{t("scan.web.apisixCounts", { routes: String(s.apisix.routes), upstreams: String(s.apisix.upstreams) })}</span>
+        </p>
+      )}
       {(s.sites ?? []).length > 0 && (
         <Rows>{s.sites!.map((site, i) => <SiteRow key={i} site={site} facts={facts.get(site)} linked={linked} muted={s.stopped} t={t} />)}</Rows>
       )}

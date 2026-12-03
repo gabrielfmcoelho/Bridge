@@ -3152,6 +3152,7 @@
       "kongDbUnreachable": "database unreachable",
       "kongFailingTargets": "failing targets: {count}",
       "kongCounts": "{services} services · {routes} routes",
+      "apisixCounts": "{routes} routes · {upstreams} upstreams",
       "kongTraffic": "Traffic",
       "kongTrafficValue": "{connections} active connections · {requests} requests",
       "kongProxyPorts": "Proxy ports",
