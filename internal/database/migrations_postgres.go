@@ -2357,4 +2357,11 @@ var migrationsPostgres = []string{
 		target TEXT PRIMARY KEY,
 		alias  TEXT NOT NULL
 	);`,
+
+	// Version 140: a project's topology on a share link. Item type 'topology'
+	// references the project by ref_id; its options (host addresses or not)
+	// are JSON in the selector column, like an issues item's filter.
+	`ALTER TABLE share_bundle_items DROP CONSTRAINT IF EXISTS share_bundle_items_item_type_check;
+	ALTER TABLE share_bundle_items ADD CONSTRAINT share_bundle_items_item_type_check
+		CHECK (item_type IN ('secret','api_doc','wiki_doc','wiki_collection','file','issues','topology'));`,
 }

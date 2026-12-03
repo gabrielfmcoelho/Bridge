@@ -20,6 +20,7 @@ import TopologyPane from "@/components/detail/TopologyPane";
 import RelationsCard, { hostsGroup, dnsGroup, servicesGroup } from "@/components/detail/RelationsCard";
 import IssuesBoard from "@/components/issues/IssuesBoard";
 import ShareBacklogDrawer from "@/components/share/ShareBacklogDrawer";
+import ShareTopologyDrawer from "@/components/share/ShareTopologyDrawer";
 import Icon from "@/components/ui/Icon";
 import { useFlag } from "@/contexts/FlagContext";
 import ProjectForm from "../ProjectForm";
@@ -63,6 +64,7 @@ export default function ProjectDetail({ id }: { id: number }) {
   };
   const [showEditDrawer, setShowEditDrawer] = useState(false);
   const [sharingBacklog, setSharingBacklog] = useState(false);
+  const [sharingTopology, setSharingTopology] = useState(false);
   const [formSubHeader, setFormSubHeader] = useState<ReactNode>(null);
   const [formFooter, setFormFooter] = useState<React.ReactNode>(null);
 
@@ -181,9 +183,18 @@ export default function ProjectDetail({ id }: { id: number }) {
                 dnsGroup(allDns.filter((d) => data.dns_ids?.includes(d.id)), t),
               ];
               return (
-                <TopologyPane graph={graph} loading={graphLoading} t={t}
-                  hasRelations={groups.some((g) => g.rows.length > 0)}
-                  relations={<RelationsCard groups={groups} t={t} />} />
+                <div className="space-y-3">
+                  {/* Anyone who sees the project may put its topology on a share link. */}
+                  <div className="flex justify-end">
+                    <Button variant="ghost" size="sm" aria-label={t("shares.topology.share")} onClick={() => setSharingTopology(true)}>
+                      <Icon path={ICON_PATHS.share} className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">{t("shares.topology.share")}</span>
+                    </Button>
+                  </div>
+                  <TopologyPane graph={graph} loading={graphLoading} t={t}
+                    hasRelations={groups.some((g) => g.rows.length > 0)}
+                    relations={<RelationsCard groups={groups} t={t} />} />
+                </div>
               );
             })()}
             {activeTab === "issues" && (
@@ -246,6 +257,7 @@ export default function ProjectDetail({ id }: { id: number }) {
           </Drawer>
 
           {sharingBacklog && <ShareBacklogDrawer projectId={id} projectName={data.project.name} onClose={() => setSharingBacklog(false)} />}
+          {sharingTopology && <ShareTopologyDrawer projectId={id} projectName={data.project.name} onClose={() => setSharingTopology(false)} />}
         </div>
       ) : (
         <EmptyState icon="folder" title={t("project.notFound")} description={t("dns.notFoundDesc")}

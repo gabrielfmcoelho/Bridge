@@ -157,9 +157,10 @@ function getLayoutedElements(view: TopologyView, onToggleHost: (id: string) => v
   return { nodes: [...groupNodes, ...nodes], edges };
 }
 
-export default function TopologyGraph({ data, className }: { data: GraphData; className?: string }) {
+/** readOnly: a share link's graph — nodes open nothing, and only the grouping its data can feed (manager) is offered. */
+export default function TopologyGraph({ data, className, readOnly = false }: { data: GraphData; className?: string; readOnly?: boolean }) {
   const { t } = useLocale();
-  const [groupBy, setGroupBy] = useState<GroupBy>("stack");
+  const [groupBy, setGroupBy] = useState<GroupBy>(readOnly ? "manager" : "stack");
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
   const [expandAll, setExpandAll] = useState(false);
 
@@ -182,7 +183,7 @@ export default function TopologyGraph({ data, className }: { data: GraphData; cl
     { value: "coolifyProject" as const, label: t("topology.groupCoolifyProject") },
     { value: "manager" as const, label: t("topology.groupManager") },
     { value: "none" as const, label: t("topology.groupNone") },
-  ];
+  ].filter((o) => !readOnly || o.value === "manager" || o.value === "none");
   const canExpandAll = !data.focus && Object.values(view.hosts).some((h) => !h.expanded);
 
   return (
@@ -195,12 +196,12 @@ export default function TopologyGraph({ data, className }: { data: GraphData; cl
           </PillButton>
         )}
       </div>
-      <Canvas key={layoutKey} nodes={layout.nodes} edges={layout.edges} />
+      <Canvas key={layoutKey} nodes={layout.nodes} edges={layout.edges} readOnly={readOnly} />
     </div>
   );
 }
 
-function Canvas({ nodes: initialNodes, edges: initialEdges }: { nodes: Node[]; edges: Edge[] }) {
+function Canvas({ nodes: initialNodes, edges: initialEdges, readOnly }: { nodes: Node[]; edges: Edge[]; readOnly: boolean }) {
   const router = useRouter();
   const [nodes, , onNodesChange] = useNodesState(initialNodes);
   const [edges, , onEdgesChange] = useEdgesState(initialEdges);
@@ -235,7 +236,7 @@ function Canvas({ nodes: initialNodes, edges: initialEdges }: { nodes: Node[]; e
       edges={edges}
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
-      onNodeClick={onNodeClick}
+      onNodeClick={readOnly ? undefined : onNodeClick}
       nodeTypes={nodeTypes}
       fitView
       fitViewOptions={{ maxZoom: 0.8, padding: 0.3 }}

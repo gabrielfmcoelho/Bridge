@@ -15,12 +15,12 @@ export function bundleStatus(
   return "live";
 }
 
-export const ITEM_GROUPS = ["api", "wiki", "secret", "file", "backlog"] as const;
+export const ITEM_GROUPS = ["api", "wiki", "secret", "file", "backlog", "topology"] as const;
 export type ItemGroup = (typeof ITEM_GROUPS)[number];
 
 /** An item's group on the shares page: API docs, wiki pages/collections, secrets, files, project backlogs. */
 export const itemGroup = (it: Pick<ShareBundleItemView, "type">): ItemGroup =>
-  it.type === "api_doc" ? "api" : it.type === "secret" ? "secret" : it.type === "file" ? "file" : it.type === "issues" ? "backlog" : "wiki";
+  it.type === "api_doc" ? "api" : it.type === "secret" ? "secret" : it.type === "file" ? "file" : it.type === "issues" ? "backlog" : it.type === "topology" ? "topology" : "wiki";
 
 /** Item labels by group, in a fixed order; empty groups are left out. label: how an item reads (a backlog adds its filter). */
 export function groupItems(
@@ -43,8 +43,17 @@ export function itemInput(it: ShareBundleItemView): ShareItemInput {
     type: it.type,
     ref_id: it.ref_id || undefined,
     ref_key: it.ref_key || undefined,
-    ...(it.type === "issues" ? { issues: parsed ?? {} } : parsed ? { selector: parsed } : {}),
+    ...(it.type === "issues" ? { issues: parsed ?? {} } : it.type === "topology" ? { topology: parsed ?? {} } : parsed ? { selector: parsed } : {}),
   };
+}
+
+/** A "topology" item's options read from its selector; unreadable = the defaults (no addresses), as on the server. */
+export function parseTopologyOptions(selector?: string): { addresses: boolean } {
+  try {
+    return { addresses: (JSON.parse(selector || "{}") as { addresses?: unknown } | null)?.addresses === true };
+  } catch {
+    return { addresses: false };
+  }
 }
 
 // The board's columns, in board order (components/issues/issueStatus.ts; this file imports no values, so Node can test it).

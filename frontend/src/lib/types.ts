@@ -835,8 +835,8 @@ export interface ApiDocSelector {
 // --- Share bundles (Phase D–E) ---
 
 export interface ShareBundleItemView {
-  type: "secret" | "api_doc" | "wiki_doc" | "wiki_collection" | "file" | "issues";
-  ref_id: number; // a "file" item: the ShareFile id; an "issues" item: the project
+  type: "secret" | "api_doc" | "wiki_doc" | "wiki_collection" | "file" | "issues" | "topology";
+  ref_id: number; // a "file" item: the ShareFile id; an "issues" or "topology" item: the project
   ref_key?: string; // string UUID for wiki items (ref_id is 0)
   label: string; // an "issues" item: the project's name
   selector?: string; // raw JSON: an api_doc's selector, an "issues" item's filter (IssuesSelector)
@@ -848,6 +848,19 @@ export interface IssuesSelector {
   assignees?: boolean;
 }
 
+/** A "topology" item's options: whether each host's address goes along (it doesn't unless asked). */
+export interface TopologySelector {
+  addresses?: boolean;
+}
+
+/** A project's topology in a link, as the link's owner sees it, read when the link is opened: names, kinds, status and relations only. */
+export interface BundleTopology {
+  project_id: number;
+  project: string;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
 /** One item of a link as the create and replace-items requests take it. */
 export interface ShareItemInput {
   type: ShareBundleItemView["type"];
@@ -855,6 +868,7 @@ export interface ShareItemInput {
   ref_key?: string; // wiki items: the Outline UUID
   selector?: { mode: string; op_keys?: string[]; tags?: string[] }; // api_doc only
   issues?: IssuesSelector; // issues only
+  topology?: TopologySelector; // topology only
 }
 
 export interface ShareBundleView {
@@ -1035,6 +1049,7 @@ export interface BundlePayload {
   wiki: BundleWikiItem[];
   files: BundleFileItem[];
   backlogs: BundleBacklog[];
+  topologies: BundleTopology[];
   /** The guest may send .xlsx workbooks back, within the two caps. */
   accepts_uploads: boolean;
   upload_max_files?: number;

@@ -3021,6 +3021,10 @@ definitions:
         type: array
       title:
         type: string
+      topologies:
+        items:
+          $ref: '#/definitions/vault.BundleTopology'
+        type: array
       upload_max_bytes:
         type: integer
       upload_max_files:
@@ -6980,6 +6984,45 @@ definitions:
       target_service_name:
         type: string
     type: object
+  topology.Edge:
+    properties:
+      derived:
+        description: |-
+          Derived edges are not stored: host/DNS → project reached through one of
+          the project's services (the same rule the project page uses).
+        type: boolean
+      label:
+        type: string
+      source:
+        type: string
+      target:
+        type: string
+    type: object
+  topology.Graph:
+    properties:
+      edges:
+        items:
+          $ref: '#/definitions/topology.Edge'
+        type: array
+      nodes:
+        items:
+          $ref: '#/definitions/topology.Node'
+        type: array
+    type: object
+  topology.Node:
+    properties:
+      data:
+        additionalProperties: {}
+        type: object
+      id:
+        type: string
+      label:
+        type: string
+      status:
+        type: string
+      type:
+        type: string
+    type: object
   vault.BundleAPIDocItem:
     properties:
       external_url:
@@ -7073,6 +7116,12 @@ definitions:
         type: string
       selector:
         $ref: '#/definitions/apicatalog.Selector'
+      topology:
+        allOf:
+        - $ref: '#/definitions/vault.TopologySelector'
+        description: |-
+          Topology is the options of a "topology" item (a project's topology):
+          whether host addresses go along. nil = the defaults (they don't).
       type:
         type: string
     type: object
@@ -7086,7 +7135,8 @@ definitions:
         description: string UUID for wiki items
         type: string
       selector:
-        description: 'raw JSON: an api_doc''s selector, an issues item''s filter'
+        description: 'raw JSON: an api_doc''s selector, an issues item''s filter,
+          a topology item''s options'
         type: string
       type:
         type: string
@@ -7131,6 +7181,21 @@ definitions:
         type: string
       type:
         type: string
+    type: object
+  vault.BundleTopology:
+    properties:
+      edges:
+        items:
+          $ref: '#/definitions/topology.Edge'
+        type: array
+      nodes:
+        items:
+          $ref: '#/definitions/topology.Node'
+        type: array
+      project:
+        type: string
+      project_id:
+        type: integer
     type: object
   vault.BundleView:
     properties:
@@ -7412,6 +7477,11 @@ definitions:
         type: string
       size_bytes:
         type: integer
+    type: object
+  vault.TopologySelector:
+    properties:
+      addresses:
+        type: boolean
     type: object
 info:
   contact: {}
@@ -13076,8 +13146,7 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/topology.Graph'
         "401":
           description: Unauthorized
           schema:
@@ -15644,6 +15713,45 @@ paths:
           schema:
             $ref: '#/definitions/httpx.ErrorResponse'
       summary: A project's share links
+      tags:
+      - share-bundles
+  /api/projects/{id}/share-topology:
+    get:
+      description: 'Any role; the caller must see the project (404 otherwise). Exactly
+        what a guest gets from a link carrying a "topology" item with these options,
+        read now and as the caller sees it: the project, its services, APIs and databases,
+        their hosts and DNS records, and the proxies and gateways in front. Only names,
+        kinds, status and relations; a host''s address only with addresses=true.'
+      parameters:
+      - description: Project ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Send host addresses
+        in: query
+        name: addresses
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/vault.BundleTopology'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Preview a project's topology as a share link shows it
       tags:
       - share-bundles
   /api/projects/{id}/wiki:

@@ -12,6 +12,7 @@ import ShareWikiSection from "@/components/share/ShareWikiSection";
 import ShareKeyScopes from "@/components/share/ShareKeyScopes";
 import ShareGuestFiles from "@/components/share/ShareGuestFiles";
 import ShareBacklog from "@/components/share/ShareBacklog";
+import ShareTopology from "@/components/share/ShareTopology";
 import { RequestsPanel } from "@/components/telemetry/RequestsTab";
 import { sharePassHeader } from "@/lib/api";
 import type { BundlePayload } from "@/lib/types";
@@ -49,7 +50,7 @@ type ViewState =
 
 // The bundle content is organized into category tabs (Secrets / API / Wiki /
 // Backlog / Files); only categories with content get a tab.
-type BundleTab = "secrets" | "api" | "wiki" | "backlog" | "usage" | "files";
+type BundleTab = "secrets" | "api" | "wiki" | "backlog" | "topology" | "usage" | "files";
 
 async function redeem(token: string, passphrase?: string): Promise<ViewState> {
   let res: Response;
@@ -422,6 +423,9 @@ export default function SharedSecretPage(props: { params: Promise<{ token: strin
     // ?? []: a server older than this page sends no backlogs.
     const backlogs = b.backlogs ?? [];
     if (backlogs.length) tabs.push({ key: "backlog", label: t("share.backlog.tab"), count: backlogs.reduce((n, x) => n + x.issues.length, 0) });
+    // ?? []: a server older than this page sends no topologies.
+    const topologies = b.topologies ?? [];
+    if (topologies.length) tabs.push({ key: "topology", label: t("share.topology.tab"), count: topologies.length });
     if (b.usage?.length) tabs.push({ key: "usage", label: t("share.usage"), count: b.usage.length });
     if (b.files.length || b.accepts_uploads) tabs.push({ key: "files", label: t("share.files.tab"), count: b.files.length });
     const effectiveTab: BundleTab | null =
@@ -512,7 +516,7 @@ export default function SharedSecretPage(props: { params: Promise<{ token: strin
 
               {/* Usage, files and backlog have no index rail: without this the sidebar renders nothing
                   and the panel would land in its 220px column. */}
-              <div className={`grid grid-cols-1 gap-5 items-start ${effectiveTab === "usage" || effectiveTab === "files" || effectiveTab === "backlog" ? "" : "lg:grid-cols-[220px_minmax(0,1fr)]"}`}>
+              <div className={`grid grid-cols-1 gap-5 items-start ${effectiveTab === "usage" || effectiveTab === "files" || effectiveTab === "backlog" || effectiveTab === "topology" ? "" : "lg:grid-cols-[220px_minmax(0,1fr)]"}`}>
                 {/* Index rail — scoped to the active tab (with its own search). */}
                 <ShareIndexSidebar
                   secrets={effectiveTab === "secrets" ? b.secrets : []}
@@ -571,6 +575,13 @@ export default function SharedSecretPage(props: { params: Promise<{ token: strin
                   {effectiveTab === "backlog" && (
                     <div className="space-y-5">
                       {backlogs.map((backlog, i) => <ShareBacklog key={i} backlog={backlog} />)}
+                    </div>
+                  )}
+
+                  {effectiveTab === "topology" && (
+                    <div className="space-y-5">
+                      <p className="text-sm text-[var(--text-muted)]">{t("share.topology.asOfNow")}</p>
+                      {topologies.map((topology) => <ShareTopology key={topology.project_id} topology={topology} />)}
                     </div>
                   )}
 

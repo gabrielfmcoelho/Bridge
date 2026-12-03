@@ -3361,6 +3361,11 @@
     "tryAgain": "Try again",
     "tooMany": "Too many attempts on this link. Wait {minutes} min and try again.",
     "tooManyLater": "Too many attempts on this link. Wait a few minutes and try again.",
+    "topology": {
+      "tab": "Topology",
+      "asOfNow": "How the project is put together right now: its services, where they run, the names that reach them and what stands in front. Read-only.",
+      "empty": "There is nothing linked to this project to show at the moment."
+    },
     "backlog": {
       "tab": "Backlog",
       "asOfNow": "The project's board as it is right now: what is in progress comes first. Select an item to read its description.",
@@ -3430,7 +3435,8 @@
       "wiki": "Wiki",
       "secret": "Secrets",
       "file": "Files",
-      "backlog": "Backlog"
+      "backlog": "Backlog",
+      "topology": "Topology"
     },
     "status": {
       "live": "Live",
@@ -3476,6 +3482,20 @@
     "accessLog": "Access log",
     "hideLog": "Hide access log",
     "revealedBy": "Link revealed by {name}",
+    "topology": {
+      "share": "Share topology",
+      "defaultTitle": "Topology: {name}",
+      "existingHint": "The link stays the same and keeps its other items. To take the topology off a link, edit it in Shares.",
+      "replaces": "This link already shows this project's topology: the option below replaces the current one.",
+      "showAddresses": "Show host addresses",
+      "showAddressesHint": "Sends each host's address (usually an internal IP). Off, only names leave.",
+      "withAddresses": "with addresses",
+      "previewRules": "Only names, kinds, status and relations leave. Hosts and services you can't see never enter, even when the project links to them.",
+      "previewWarning": "This is exactly what the recipient will see, read again each time the link is opened. Host, service and domain names leave as they are written in Bridge.",
+      "needLink": "Pick the link that will receive the topology.",
+      "needPreview": "Wait for the preview to load: it shows what the recipient will see.",
+      "added": "Topology added to the link"
+    },
     "backlog": {
       "share": "Share backlog",
       "defaultTitle": "{name} backlog",
@@ -3523,6 +3543,7 @@
       "addApi": "Add an API",
       "apiWhole": "An API added here is shared whole; to share only some operations or tags, edit the link from the API's page.",
       "backlogHint": "To add a project's backlog, use \"Share backlog\" on the project's issue board: it previews what will be read.",
+      "topologyHint": "To include a project's topology, use 'Share topology' on the project's Topology tab: the preview of what will be seen is there.",
       "addWiki": "Wiki pages and collections",
       "needItem": "A share needs at least one item.",
       "needPassphrase": "Type the new passphrase.",

@@ -82,6 +82,9 @@ type BundleItemInput struct {
 	// Issues is the filter of an "issues" item (a project's backlog): which
 	// board columns, and whether assignee names go along. nil = the defaults.
 	Issues *IssuesSelector `json:"issues,omitempty"`
+	// Topology is the options of a "topology" item (a project's topology):
+	// whether host addresses go along. nil = the defaults (they don't).
+	Topology *TopologySelector `json:"topology,omitempty"`
 }
 
 // CreateBundleOpts mirrors CreateShareLinkOpts.
@@ -128,7 +131,7 @@ type BundleItemView struct {
 	RefID    int64   `json:"ref_id"`
 	RefKey   string  `json:"ref_key,omitempty"` // string UUID for wiki items
 	Label    string  `json:"label"`
-	Selector *string `json:"selector,omitempty"` // raw JSON: an api_doc's selector, an issues item's filter
+	Selector *string `json:"selector,omitempty"` // raw JSON: an api_doc's selector, an issues item's filter, a topology item's options
 }
 
 // BundleView is the owner-facing metadata projection (never the raw token).
@@ -251,6 +254,7 @@ type BundlePayload struct {
 	Wiki        []BundleWikiItem   `json:"wiki"`
 	Files       []BundleFileItem   `json:"files"`
 	Backlogs    []BundleBacklog    `json:"backlogs"`
+	Topologies  []BundleTopology   `json:"topologies"`
 	// AcceptsUploads: the guest may send .xlsx files back, within the caps.
 	AcceptsUploads bool  `json:"accepts_uploads"`
 	UploadMaxFiles int   `json:"upload_max_files,omitempty"`
@@ -502,7 +506,8 @@ func (r *SecretRepo) validateBundleItems(ctx context.Context, actor ActorContext
 		return nil, ErrBundleEmpty
 	}
 	itemViews := make([]BundleItemView, 0, len(items))
-	backlogOf := map[int64]bool{} // one backlog per project: two would leave the link's filter ambiguous
+	backlogOf := map[int64]bool{}  // one backlog per project: two would leave the link's filter ambiguous
+	topologyOf := map[int64]bool{} // and one topology, for the same reason
 	for _, it := range items {
 		switch it.Type {
 		case BundleItemSecret:
@@ -582,6 +587,22 @@ func (r *SecretRepo) validateBundleItems(ctx context.Context, actor ActorContext
 			}
 			raw := issuesSelectorJSON(it.Issues)
 			itemViews = append(itemViews, BundleItemView{Type: it.Type, RefID: it.RefID, Label: name, Selector: &raw})
+		case BundleItemTopology:
+			// Whoever sees the project may put its topology in a link; the
+			// link then shows it as that user sees it (ownerContext).
+			if topologyOf[it.RefID] {
+				return nil, ErrBundleInvalidItem
+			}
+			topologyOf[it.RefID] = true
+			name, err := r.projectForBacklog(ctx, it.RefID)
+			if errors.Is(err, ErrBundleProjectNotFound) {
+				return nil, ErrBundleItemNotFound
+			}
+			if err != nil {
+				return nil, err
+			}
+			raw := topologySelectorJSON(it.Topology)
+			itemViews = append(itemViews, BundleItemView{Type: it.Type, RefID: it.RefID, Label: name, Selector: &raw})
 		default:
 			return nil, ErrBundleInvalidItem
 		}
@@ -603,6 +624,9 @@ func insertBundleItems(ctx context.Context, tx *sql.Tx, bundleID int64, items []
 		}
 		if it.Type == BundleItemIssues {
 			selector = issuesSelectorJSON(it.Issues)
+		}
+		if it.Type == BundleItemTopology {
+			selector = topologySelectorJSON(it.Topology)
 		}
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO share_bundle_items (bundle_id, item_type, ref_id, ref_key, selector, sort_order)
@@ -633,6 +657,9 @@ func (r *SecretRepo) UpdateBundleItems(ctx context.Context, actor ActorContext, 
 		return nil, err
 	}
 	if err := r.keepIssuesFilters(ctx, bundleID, items); err != nil {
+		return nil, err
+	}
+	if err := r.keepTopologyOptions(ctx, bundleID, items); err != nil {
 		return nil, err
 	}
 	if _, err := r.validateBundleItems(ctx, actor, items, acceptsUploads); err != nil {
@@ -773,7 +800,7 @@ func (r *SecretRepo) RedeemBundle(ctx context.Context, token, passphrase string,
 		return nil, err
 	}
 
-	payload := &BundlePayload{Title: title, Description: description, Secrets: []BundleSecretItem{}, APIDocs: []BundleAPIDocItem{}, Wiki: []BundleWikiItem{}, Files: []BundleFileItem{}, Backlogs: []BundleBacklog{}}
+	payload := &BundlePayload{Title: title, Description: description, Secrets: []BundleSecretItem{}, APIDocs: []BundleAPIDocItem{}, Wiki: []BundleWikiItem{}, Files: []BundleFileItem{}, Backlogs: []BundleBacklog{}, Topologies: []BundleTopology{}}
 	if g.acceptsUploads {
 		payload.AcceptsUploads, payload.UploadMaxFiles, payload.UploadMaxBytes = true, g.maxFiles, g.maxBytes
 	}
@@ -863,6 +890,17 @@ func (r *SecretRepo) RedeemBundle(ctx context.Context, token, passphrase string,
 				continue // project gone — skip gracefully
 			}
 			payload.Backlogs = append(payload.Backlogs, *b)
+		case BundleItemTopology:
+			var sel TopologySelector
+			if it.selector != "" {
+				_ = json.Unmarshal([]byte(it.selector), &sel)
+			}
+			// Built as the link's owner sees it, never wider.
+			t, err := r.projectTopology(r.ownerContext(ctx, id), it.refID, sel)
+			if err != nil || t == nil {
+				continue // project gone or out of the owner's reach — skip gracefully
+			}
+			payload.Topologies = append(payload.Topologies, *t)
 		}
 	}
 
@@ -1271,7 +1309,7 @@ func (r *SecretRepo) labelItems(ctx context.Context, items []bundleItemRow) []Bu
 			wikiItems = append(wikiItems, it)
 		case BundleItemFile:
 			fileIDs = append(fileIDs, it.refID)
-		case BundleItemIssues:
+		case BundleItemIssues, BundleItemTopology:
 			projectIDs = append(projectIDs, it.refID)
 		}
 	}
@@ -1300,7 +1338,7 @@ func (r *SecretRepo) labelItems(ctx context.Context, items []bundleItemRow) []Bu
 			name, ok = wikiNames[wikiTitleKey(it)]
 		case BundleItemFile:
 			name, ok = fileNames[it.refID]
-		case BundleItemIssues:
+		case BundleItemIssues, BundleItemTopology:
 			name, ok = projectNames[it.refID]
 			if it.selector != "" {
 				s := it.selector

@@ -149,7 +149,7 @@ func (h *bundleHandlers) handleCreate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, vault.ErrShareTargetNotPersonal):
 		jsonError(w, http.StatusBadRequest, "only personal secrets may be shared")
 	case errors.Is(err, vault.ErrBundleInvalidItem):
-		jsonError(w, http.StatusBadRequest, "invalid bundle item: unknown type, a second backlog of the same project, or a backlog column the board does not have")
+		jsonError(w, http.StatusBadRequest, "invalid bundle item: unknown type, a second backlog or topology of the same project, or a backlog column the board does not have")
 	case errors.Is(err, vault.ErrBundleRecipientInvalid):
 		jsonError(w, http.StatusBadRequest, "recipient contact not found")
 	case errors.Is(err, vault.ErrBundlePassphraseRequired):
@@ -308,7 +308,7 @@ func (h *bundleHandlers) handleReissue(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, vault.ErrShareTargetNotPersonal):
 		jsonError(w, http.StatusBadRequest, "only personal secrets may be shared")
 	case errors.Is(err, vault.ErrBundleInvalidItem):
-		jsonError(w, http.StatusBadRequest, "invalid bundle item: unknown type, a second backlog of the same project, or a backlog column the board does not have")
+		jsonError(w, http.StatusBadRequest, "invalid bundle item: unknown type, a second backlog or topology of the same project, or a backlog column the board does not have")
 	case errors.Is(err, vault.ErrBundleRecipientInvalid):
 		jsonError(w, http.StatusBadRequest, "recipient contact not found")
 	case errors.Is(err, vault.ErrSecretNotFound), errors.Is(err, vault.ErrBundleItemNotFound):
@@ -482,7 +482,7 @@ func (h *bundleHandlers) handleUpdateItems(w http.ResponseWriter, r *http.Reques
 	case errors.Is(err, vault.ErrBundleEmpty):
 		jsonError(w, http.StatusBadRequest, "a share bundle must contain at least one item")
 	case errors.Is(err, vault.ErrBundleInvalidItem):
-		jsonError(w, http.StatusBadRequest, "invalid bundle item: unknown type, a second backlog of the same project, or a backlog column the board does not have")
+		jsonError(w, http.StatusBadRequest, "invalid bundle item: unknown type, a second backlog or topology of the same project, or a backlog column the board does not have")
 	case errors.Is(err, vault.ErrBundleRecipientInvalid):
 		jsonError(w, http.StatusBadRequest, "recipient contact not found")
 	case errors.Is(err, vault.ErrSecretNotFound), errors.Is(err, vault.ErrBundleItemNotFound):
@@ -651,6 +651,42 @@ func (h *bundleHandlers) handleBacklogPreview(w http.ResponseWriter, r *http.Req
 		jsonError(w, http.StatusBadRequest, "statuses must be backlog, todo, in_progress, review or done")
 	default:
 		jsonServerError(w, r, "preview backlog", err)
+	}
+}
+
+// handleTopologyPreview godoc
+//
+//	@Summary		Preview a project's topology as a share link shows it
+//	@Description	Any role; the caller must see the project (404 otherwise). Exactly what a guest gets from a link carrying a "topology" item with these options, read now and as the caller sees it: the project, its services, APIs and databases, their hosts and DNS records, and the proxies and gateways in front. Only names, kinds, status and relations; a host's address only with addresses=true.
+//	@Tags			share-bundles
+//	@Produce		json
+//	@Param			id			path		int		true	"Project ID"
+//	@Param			addresses	query		bool	false	"Send host addresses"
+//	@Success		200			{object}	vault.BundleTopology
+//	@Failure		400			{object}	httpx.ErrorResponse
+//	@Failure		401			{object}	httpx.ErrorResponse
+//	@Failure		404			{object}	httpx.ErrorResponse
+//	@Router			/api/projects/{id}/share-topology [get]
+func (h *bundleHandlers) handleTopologyPreview(w http.ResponseWriter, r *http.Request) {
+	actor, ok := actorFrom(r)
+	if !ok {
+		jsonError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	id, err := pathInt64(r, "id")
+	if err != nil {
+		jsonBadRequest(w, r, "invalid project id", err)
+		return
+	}
+	a := r.URL.Query().Get("addresses")
+	t, err := h.repo.ProjectTopology(r.Context(), actor, id, vault.TopologySelector{Addresses: a == "true" || a == "1"})
+	switch {
+	case err == nil:
+		jsonOK(w, t)
+	case errors.Is(err, vault.ErrBundleProjectNotFound):
+		jsonError(w, http.StatusNotFound, "project not found")
+	default:
+		jsonServerError(w, r, "preview topology", err)
 	}
 }
 

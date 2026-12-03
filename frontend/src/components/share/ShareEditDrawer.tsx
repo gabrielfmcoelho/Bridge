@@ -128,7 +128,7 @@ function EditForm({ bundle, onClose }: { bundle: ShareBundleView; onClose: () =>
       if (itemsChanged) {
         await shareBundlesAPI.updateItems(
           bundle.id,
-          items.map((i) => ({ type: i.type, ref_id: i.ref_id, ref_key: i.ref_key, selector: i.selector, issues: i.issues })),
+          items.map((i) => ({ type: i.type, ref_id: i.ref_id, ref_key: i.ref_key, selector: i.selector, issues: i.issues, topology: i.topology })),
         );
       }
       if (ttl !== undefined) await shareBundlesAPI.renew(bundle.id, { ttl_seconds: ttl, ...(viewsChanged ? { max_views: mv } : {}) });
@@ -221,6 +221,9 @@ function EditForm({ bundle, onClose }: { bundle: ShareBundleView; onClose: () =>
                   {i.type === "issues" && (
                     <span className="text-2xs text-[var(--text-muted)] truncate">{filterText(JSON.stringify(i.issues))}</span>
                   )}
+                  {i.type === "topology" && i.topology?.addresses && (
+                    <span className="text-2xs text-[var(--text-muted)] truncate">{t("shares.topology.withAddresses")}</span>
+                  )}
                   <button
                     type="button"
                     onClick={() => remove(i)}
@@ -279,6 +282,7 @@ function EditForm({ bundle, onClose }: { bundle: ShareBundleView; onClose: () =>
             </div>
             <p className="text-xs text-[var(--text-muted)]">{t("shares.edit.apiWhole")}</p>
             <p className="text-xs text-[var(--text-muted)]">{t("shares.edit.backlogHint")}</p>
+            <p className="text-xs text-[var(--text-muted)]">{t("shares.edit.topologyHint")}</p>
 
             {wikiSections.length > 0 && (
               <div>

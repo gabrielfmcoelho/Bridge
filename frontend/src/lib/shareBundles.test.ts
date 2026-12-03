@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   bundleStatus, deliveryState, fileSize, fingerprint, groupItems, lastActivity, recipientText, fileErrorKey, uploadPrecheck,
-  groupBacklog, issuesFilterSummary, itemInput, localDay, parseIssuesFilter,
+  groupBacklog, issuesFilterSummary, itemInput, localDay, parseIssuesFilter, parseTopologyOptions,
 } from "./shareBundles.ts";
 
 const NOW = Date.parse("2026-10-05T12:00:00Z");
@@ -148,4 +148,15 @@ test("issuesFilterSummary names the columns and says when assignees go along", (
 test("localDay keeps the day whatever the time zone", () => {
   const d = localDay("2026-12-15");
   assert.deepEqual([d.getFullYear(), d.getMonth(), d.getDate()], [2026, 11, 15]);
+});
+
+test("a topology item: its own group, resent with its options, addresses off unless set", () => {
+  const item = { type: "topology", ref_id: 10, label: "Imóveis PI", selector: '{"addresses":true}' } as const;
+  assert.deepEqual(groupItems([item]), [{ group: "topology", labels: ["Imóveis PI"] }]);
+  assert.deepEqual(itemInput(item), { type: "topology", ref_id: 10, ref_key: undefined, topology: { addresses: true } });
+  assert.deepEqual(itemInput({ ...item, selector: undefined }), { type: "topology", ref_id: 10, ref_key: undefined, topology: {} });
+  assert.deepEqual(parseTopologyOptions(item.selector), { addresses: true });
+  for (const raw of [undefined, "", "{}", "null", "not json", '{"addresses":"yes"}']) {
+    assert.deepEqual(parseTopologyOptions(raw), { addresses: false }, String(raw));
+  }
 });
