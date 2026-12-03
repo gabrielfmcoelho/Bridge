@@ -70,3 +70,36 @@ test("groups: two or more visible services sharing the key", () => {
   // Hidden siblings never form a group.
   assert.deepEqual(buildTopologyView(graph, { focus: "service-1" }).groups, []);
 });
+
+// What stands in front: project-1's DNS enters through proxy host-5, and
+// gateway service-7 (on host-6) proxies to service-1.
+const fronted: GraphData = {
+  nodes: [...graph.nodes, node("host-5", { proxy: "Novo" }), node("host-6"), node("service-7"), node("dns-8")],
+  edges: [
+    ...graph.edges,
+    { source: "dns-1", target: "host-5", label: "enters through" },
+    { source: "dns-8", target: "host-5", label: "enters through" },
+    { source: "service-7", target: "service-1", label: "proxies to" },
+    edge("service-7", "host-6"),
+  ],
+};
+
+test("focused views pull in the proxy of each DNS record and the gateway of each service", () => {
+  for (const focus of ["project-1", "service-1", "host-1", "api-1"]) {
+    const got = ids(buildTopologyView(fronted, { focus }));
+    assert.ok(got.includes("service-7"), `${focus}: the gateway in front of service-1`);
+    assert.equal(got.includes("host-5"), focus !== "api-1", `${focus}: the proxy host of dns-1 (an API view has no DNS)`);
+    assert.ok(!got.includes("host-6") && !got.includes("dns-8"), `${focus}: one hop only`);
+  }
+  // The proxy's own view: every record entering through it.
+  assert.deepEqual(ids(buildTopologyView(fronted, { focus: "host-5" })), ["dns-1", "dns-8", "host-5"]);
+});
+
+test("manager grouping boxes the services one manager runs", () => {
+  const g: GraphData = {
+    nodes: [node("host-1"), node("service-1", { manager: "Coolify" }), node("service-2", { manager: "Coolify" }), node("service-3", { manager: "" })],
+    edges: [edge("service-1", "host-1"), edge("service-2", "host-1"), edge("service-3", "host-1")],
+  };
+  assert.deepEqual(buildTopologyView(g, { focus: "host-1", groupBy: "manager" }).groups,
+    [{ id: "group-manager-Coolify", label: "Coolify", members: ["service-1", "service-2"] }]);
+});

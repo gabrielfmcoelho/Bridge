@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/database"
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/models"
@@ -44,22 +45,31 @@ func (h *graphHandlers) handleGraph(w http.ResponseWriter, r *http.Request) {
 	nodes := []graphNode{}
 	edges := []graphEdge{}
 
-	// Hosts
+	// Hosts. A host whose address is a proxy alias's target is that proxy.
+	aliases, _ := store.NewDNSRepo(h.db.SQL).ProxyAliases(r.Context())
+	proxyByAddr := make(map[string]string, len(aliases))
+	for _, a := range aliases {
+		proxyByAddr[a.Target] = a.Alias
+	}
 	hosts, _ := store.NewHostRepo(h.db.SQL).List(r.Context(), models.HostFilter{})
 	hostIDMap := make(map[int64]string)
 	for _, host := range hosts {
 		nid := fmt.Sprintf("host-%d", host.ID)
 		hostIDMap[host.ID] = nid
+		data := map[string]any{
+			"hostname":   host.Hostname,
+			"hospedagem": host.Hospedagem,
+			"slug":       host.OficialSlug,
+		}
+		if alias := proxyByAddr[strings.ToLower(strings.TrimSpace(host.Hostname))]; alias != "" {
+			data["proxy"] = alias
+		}
 		nodes = append(nodes, graphNode{
 			ID:     nid,
 			Type:   "host",
 			Label:  host.Nickname,
 			Status: host.Situacao,
-			Data: map[string]any{
-				"hostname":   host.Hostname,
-				"hospedagem": host.Hospedagem,
-				"slug":       host.OficialSlug,
-			},
+			Data:   data,
 		})
 	}
 
@@ -114,6 +124,7 @@ func (h *graphHandlers) handleGraph(w http.ResponseWriter, r *http.Request) {
 				"coolify_project":        svc.CoolifyProject,
 				"coolify_environment":    svc.CoolifyEnvironment,
 				"coolify_stack":          svc.CoolifyStack,
+				"manager":                serviceManager(svc),
 				"project_id":             svc.ProjectID,
 			},
 		})
@@ -210,12 +221,28 @@ func (h *graphHandlers) handleGraph(w http.ResponseWriter, r *http.Request) {
 	// Directed (proxy -> backend), from the scans' web routes.
 	addEdges(links.ServiceProxies, serviceIDMap, serviceIDMap, "proxies to")
 	addEdges(links.HostProxies, hostIDMap, hostIDMap, "proxies to")
+	// The entry point in front of a name: its proxy alias's machine.
+	addEdges(links.DNSProxyHost, dnsIDMap, hostIDMap, "enters through")
 	edges = append(edges, derivedProjectEdges(services, links, hostIDMap, dnsIDMap, projectIDMap)...)
 
 	jsonOK(w, map[string]any{
 		"nodes": nodes,
 		"edges": edges,
 	})
+}
+
+// serviceManager names what runs a service's lifecycle, for the topology's
+// "manager" grouping: Coolify when its sync knows the resource, else the
+// orchestrator tool someone set by hand ("none" and "manual" manage nothing).
+func serviceManager(s models.Service) string {
+	tool := strings.ToLower(strings.TrimSpace(s.OrchestratorTool))
+	switch {
+	case s.CoolifyResourceUUID != "" || s.CoolifyProject != "" || tool == "coolify":
+		return "Coolify"
+	case tool != "" && tool != "none" && tool != "manual":
+		return s.OrchestratorTool
+	}
+	return ""
 }
 
 // derivedProjectEdges draws host → project and dns → project for the hosts

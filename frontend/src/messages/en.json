@@ -1726,6 +1726,7 @@
     "groupStack": "Stack",
     "groupEnvironment": "Coolify environment",
     "groupCoolifyProject": "Coolify project",
+    "groupManager": "Manager",
     "groupNone": "No grouping",
     "expandAll": "Expand all",
     "collapseAll": "Collapse large hosts",

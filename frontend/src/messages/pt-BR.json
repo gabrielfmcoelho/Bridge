@@ -1726,6 +1726,7 @@
     "groupStack": "Stack",
     "groupEnvironment": "Ambiente Coolify",
     "groupCoolifyProject": "Projeto Coolify",
+    "groupManager": "Gerenciador",
     "groupNone": "Sem agrupamento",
     "expandAll": "Expandir todos",
     "collapseAll": "Recolher hosts grandes",
