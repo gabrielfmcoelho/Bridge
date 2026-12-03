@@ -602,7 +602,10 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   (`InternalAnswers`; names that spell their address,
   `…10.0.122.91.sslip.io`, don't count; a few stray ones are posted with a
   note); `--file` posts a
-  prepared payload. `ext_observed_at` set with an empty target = not public.
+  prepared payload; `--resolver 1.1.1.1` asks that DNS server instead of the
+  machine's (some connections' DNS times out on names with no address). A
+  lookup that fails is retried, then skipped and listed, never stored as "not
+  public". `ext_observed_at` set with an empty target = not public.
   `dns_proxy_aliases` (target → alias, several targets per alias; `GET`/`PUT
   /api/dns/proxy-aliases`, admin writes, edited from the DNS list's bulk menu)
   names the entry point behind a target. `proxy` on every DNS read is computed

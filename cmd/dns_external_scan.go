@@ -22,6 +22,7 @@ var (
 	extScanEnvFile string
 	extScanFile    string
 	extScanDryRun  bool
+	extScanServer  string
 )
 
 // dnsExternalScanCmd is the outside half of the DNS scan. Bridge's server
@@ -36,6 +37,9 @@ machine's resolver and posts the answers to POST /api/dns/external-scan.
 Run it OFF the VPN: on it the names resolve to internal addresses, and the
 command refuses to post. The instance and the token (editor or admin) come
 from an env file with BRIDGE_URL and BRIDGE_TOKEN.
+
+--resolver asks one DNS server (1.1.1.1) instead of this machine's resolver:
+use it when the connection's own DNS times out on names with no address.
 
 --file posts a payload prepared elsewhere ({"items":[{"domain","target"}]})
 instead of resolving.`,
@@ -89,7 +93,7 @@ instead of resolving.`,
 			fmt.Fprintf(os.Stderr, "resolving %d names (a failing lookup takes up to 20 s)\n", len(domains))
 			done := 0
 			var unresolved []string
-			payload.Items, unresolved = service.ExternalTargets(ctx, domains, func(domain, target string, ok bool) {
+			payload.Items, unresolved = service.ExternalTargets(ctx, domains, extScanServer, func(domain, target string, ok bool) {
 				done++
 				switch {
 				case !ok:
@@ -186,5 +190,6 @@ func init() {
 	dnsExternalScanCmd.Flags().StringVar(&extScanEnvFile, "env-file", filepath.Join(homeDir(), ".config", "bridge", "sead.env"), "file with BRIDGE_URL and BRIDGE_TOKEN")
 	dnsExternalScanCmd.Flags().StringVar(&extScanFile, "file", "", "post this payload instead of resolving")
 	dnsExternalScanCmd.Flags().BoolVar(&extScanDryRun, "dry-run", false, "print the payload, post nothing")
+	dnsExternalScanCmd.Flags().StringVar(&extScanServer, "resolver", "", "DNS server to ask (an address, e.g. 1.1.1.1) instead of this machine's resolver")
 	rootCmd.AddCommand(dnsExternalScanCmd)
 }

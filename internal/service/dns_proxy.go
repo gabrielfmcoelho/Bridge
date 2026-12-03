@@ -89,13 +89,21 @@ func (s *DNSService) RecordExternalScan(ctx context.Context, items []ExternalSca
 	return sum, nil
 }
 
-// ExternalTargets resolves each domain with this machine's resolver, the way
-// the native probe does (resolve): off the VPN that is the outside view. IP
+// ExternalTargets resolves each domain the way the native probe does
+// (resolve), with this machine's resolver — off the VPN that is the outside
+// view — or, when server is set ("1.1.1.1"), asking that DNS server. IP
 // literals are skipped. A name the DNS says does not exist keeps an empty
 // target; one whose lookup failed (resolver down, timeout) comes back in
 // unresolved instead, so a flaky connection never records "not public".
 // onDone, when set, is called once per name as it finishes (serialized).
-func ExternalTargets(ctx context.Context, domains []string, onDone func(domain, target string, ok bool)) (items []ExternalScanItem, unresolved []string) {
+func ExternalTargets(ctx context.Context, domains []string, server string, onDone func(domain, target string, ok bool)) (items []ExternalScanItem, unresolved []string) {
+	r := net.DefaultResolver
+	if server != "" {
+		// Go's own client, pointed at server whatever resolv.conf says.
+		r = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, network, net.JoinHostPort(server, "53"))
+		}}
+	}
 	items = make([]ExternalScanItem, 0, len(domains))
 	var (
 		mu  sync.Mutex
@@ -110,7 +118,7 @@ func ExternalTargets(ctx context.Context, domains []string, onDone func(domain, 
 		sem <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-sem }()
-			target, ok := resolveSure(ctx, host)
+			target, ok := resolveSure(ctx, r, host)
 			mu.Lock()
 			defer mu.Unlock()
 			if onDone != nil {
@@ -129,13 +137,13 @@ func ExternalTargets(ctx context.Context, domains []string, onDone func(domain, 
 
 // resolveSure is resolve with a verdict: ok is false when both tries ended in
 // a lookup error other than "no such host" (20 s at worst).
-func resolveSure(ctx context.Context, host string) (target string, ok bool) {
+func resolveSure(ctx context.Context, r *net.Resolver, host string) (target string, ok bool) {
 	for range 2 {
-		if _, target = resolve(ctx, host); target != "" {
+		if _, target = resolveWith(ctx, r, host); target != "" {
 			return target, true
 		}
 		lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		_, err := net.DefaultResolver.LookupHost(lctx, host)
+		_, err := r.LookupHost(lctx, host)
 		cancel()
 		var dnsErr *net.DNSError
 		if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
