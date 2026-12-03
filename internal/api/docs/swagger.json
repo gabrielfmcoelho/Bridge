@@ -4643,7 +4643,7 @@
         },
         "/api/dns/proxy-aliases": {
             "get": {
-                "description": "Any role. Each alias names the entry point behind one target (an address or a CNAME target); several targets may share an alias. A record's proxy is the alias of one of its external targets, else of an internal one.",
+                "description": "Any role. Each alias names the entry point behind one target (an address or a CNAME target); several targets may share an alias. A record's proxy is the alias of one of its internal targets, else of an external one.",
                 "produces": [
                     "application/json"
                 ],

@@ -45,14 +45,19 @@ func probeObservation(ctx context.Context, domain string, now time.Time) models.
 // resolve returns ("CNAME", target) when the name is an alias, else
 // ("A", addresses). Both empty when it doesn't resolve.
 func resolve(ctx context.Context, host string) (kind, target string) {
+	return resolveWith(ctx, net.DefaultResolver, host)
+}
+
+// resolveWith is resolve asking r (the external scan may name a DNS server).
+func resolveWith(ctx context.Context, r *net.Resolver, host string) (kind, target string) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if cname, err := net.DefaultResolver.LookupCNAME(ctx, host); err == nil {
+	if cname, err := r.LookupCNAME(ctx, host); err == nil {
 		if c := strings.TrimSuffix(cname, "."); !strings.EqualFold(c, host) {
 			return "CNAME", c
 		}
 	}
-	addrs, err := net.DefaultResolver.LookupHost(ctx, host)
+	addrs, err := r.LookupHost(ctx, host)
 	if err != nil || len(addrs) == 0 {
 		return "", ""
 	}

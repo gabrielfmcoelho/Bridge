@@ -26,11 +26,12 @@ const dnsCols = `id, domain, has_https, situacao, responsavel, observacoes, crea
 	ext_target, ext_observed_at, ` + dnsProxyExpr + ` AS proxy`
 
 // dnsProxyExpr is models.DNSExternal.Proxy: the alias of one of the record's
-// external targets, else of an internal one (the outside answer is what the
-// public reaches), else "outros" when it has a target, "" when it has none.
+// internal targets, else of an external one (the team works from inside the
+// network, so that view names the proxy first), else "outros" when it has a
+// target, "" when it has none.
 const dnsProxyExpr = `COALESCE(
-	(SELECT a.alias FROM dns_proxy_aliases a WHERE a.target = ANY(string_to_array(lower(dns_records.ext_target), ', ')) ORDER BY a.alias LIMIT 1),
 	(SELECT a.alias FROM dns_proxy_aliases a WHERE a.target = ANY(string_to_array(lower(dns_records.obs_target), ', ')) ORDER BY a.alias LIMIT 1),
+	(SELECT a.alias FROM dns_proxy_aliases a WHERE a.target = ANY(string_to_array(lower(dns_records.ext_target), ', ')) ORDER BY a.alias LIMIT 1),
 	CASE WHEN dns_records.ext_target <> '' OR dns_records.obs_target <> '' THEN '` + models.ProxyOther + `' ELSE '' END)`
 
 // dnsLive keeps trashed records out of every live read.

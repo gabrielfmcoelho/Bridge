@@ -1361,7 +1361,7 @@
     "proxyOther": "Outros",
     "proxyNone": "Sem alvo",
     "proxyAliases": "Apelidos de proxy",
-    "proxyAliasesHint": "Dê um nome ao ponto de entrada por trás de cada endereço ou alvo de CNAME. Vários alvos podem ter o mesmo apelido, como o endereço público e o interno de um proxy. O registro recebe o apelido do alvo externo ou, na falta dele, do interno; alvo sem apelido aparece como Outros.",
+    "proxyAliasesHint": "Dê um nome ao ponto de entrada por trás de cada endereço ou alvo de CNAME. Vários alvos podem ter o mesmo apelido, como o endereço público e o interno de um proxy. O registro recebe o apelido do alvo interno ou, na falta dele, do externo; alvo sem apelido aparece como Outros.",
     "proxyAliasTarget": "IP ou alvo do CNAME",
     "proxyAliasName": "Apelido",
     "proxyAliasAdd": "Adicionar alvo",
@@ -4262,7 +4262,8 @@
       "service": "Serviço",
       "project": "Projeto",
       "contact": "Contato",
-      "entidade": "Entidade responsável"
+      "entidade": "Entidade responsável",
+      "proxy": "Proxy"
     },
     "unlinked": {
       "host": "Sem host",

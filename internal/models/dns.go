@@ -40,8 +40,8 @@ type DNSObservation struct {
 // `sshcm dns-external-scan` (Bridge's own probe sees the internal answer).
 // ExtTarget has ObsTarget's format; ExtObservedAt nil = never scanned from
 // outside, set with an empty ExtTarget = the name is not public. Proxy is
-// read-only: the alias (dns_proxy_aliases) of an external target, else of an
-// internal one, else ProxyOther when the record has a target no alias claims,
+// read-only: the alias (dns_proxy_aliases) of an internal target, else of an
+// external one, else ProxyOther when the record has a target no alias claims,
 // "" when it resolved nowhere.
 type DNSExternal struct {
 	ExtTarget     string     `json:"ext_target"`

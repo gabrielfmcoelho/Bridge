@@ -598,14 +598,19 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   **off the VPN**, lists the domains, resolves them with the probe's own
   `resolve` and posts `POST /api/dns/external-scan` (editor; by domain, only
   records the caller sees, the rest come back in `unknown`). It refuses to post
-  when an answer is a private address (`InternalAnswers`; names that spell
-  their address, `…10.0.122.91.sslip.io`, don't count); `--file` posts a
-  prepared payload. `ext_observed_at` set with an empty target = not public.
+  when more than a quarter of the answers are private addresses
+  (`InternalAnswers`; names that spell their address,
+  `…10.0.122.91.sslip.io`, don't count; a few stray ones are posted with a
+  note); `--file` posts a
+  prepared payload; `--resolver 1.1.1.1` asks that DNS server instead of the
+  machine's (some connections' DNS times out on names with no address). A
+  lookup that fails is retried, then skipped and listed, never stored as "not
+  public". `ext_observed_at` set with an empty target = not public.
   `dns_proxy_aliases` (target → alias, several targets per alias; `GET`/`PUT
   /api/dns/proxy-aliases`, admin writes, edited from the DNS list's bulk menu)
   names the entry point behind a target. `proxy` on every DNS read is computed
-  in SQL (`dnsProxyExpr`): alias of an external target, else of an internal
-  one, else `outros` (`models.ProxyOther`) when the record has a target, `""`
+  in SQL (`dnsProxyExpr`): alias of an internal target, else of an external
+  one (the team's choice: they work from inside), else `outros` (`models.ProxyOther`) when the record has a target, `""`
   when it resolved nowhere. Never stored, so an alias edit re-labels every
   record at once. `?proxy=` filters by alias, `outros` or `none`; the aliases
   `outros` / `none` are reserved.

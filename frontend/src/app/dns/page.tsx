@@ -30,6 +30,7 @@ import DnsTableView from "./_components/DnsTableView";
 import ProxyAliasesDrawer from "./_components/ProxyAliasesDrawer";
 import GroupByMenu from "@/components/inventory/GroupByMenu";
 import { useRelationGroups } from "@/hooks/useRelationGroups";
+import { groupByValue } from "@/lib/grouping";
 import DnsDashboard from "./_components/DnsDashboard";
 import { dnsInsights, DEFAULT_DNS_INSIGHTS } from "./_components/dnsInsights";
 import InventoryFAB from "@/components/inventory/InventoryFAB";
@@ -124,6 +125,11 @@ export default function DNSPage() {
     return result;
   }, [allRecords, search, filters, sort]);
   const grouping = useRelationGroups("dns", groupBy, filteredAndSorted);
+  // Proxy is a field of the record, not a relation: grouped here, aliases by
+  // name, then "Outros" and the records with no target.
+  const groups = useMemo(() => (groupBy === "proxy"
+    ? groupByValue(filteredAndSorted, (d) => d.proxy || "", (k) => (k === "outros" ? t("dns.proxyOther") : k || t("dns.proxyNone")), ["outros", ""])
+    : grouping.groups), [groupBy, filteredAndSorted, grouping.groups, t]);
 
   // Background jobs report through flags, so the list doesn't jump.
   const refresh = () => {
@@ -217,7 +223,7 @@ export default function DNSPage() {
             actions={
               <>
                 {allRecords.length > 0 && (
-                  <GroupByMenu options={["host", "service", "project", "contact", "entidade"]} value={groupBy} onChange={setGroupBy} />
+                  <GroupByMenu options={["proxy", "host", "service", "project", "contact", "entidade"]} value={groupBy} onChange={setGroupBy} />
                 )}
                 {bulkActions.length > 0 && (
                   <DropdownMenu trigger={<ToolbarActionButton icon={ICON_PATHS.bolt} label={t("host.bulkActions")} hideLabel="md" />}>
@@ -254,7 +260,7 @@ export default function DNSPage() {
               columns={3}
               isLoading={grouping.isLoading || (viewMode === "table" && !groupBy ? tableQuery.isLoading : isLoading)}
               items={viewMode === "table" && !groupBy ? tableRecords : filteredAndSorted}
-              groups={grouping.groups}
+              groups={groups}
               viewMode={viewMode}
               emptyIcon="globe"
               emptyTitle={t("common.noResults")}

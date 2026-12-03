@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/store"
 )
 
-// A record's proxy is the alias of an external target, else of an internal
+// A record's proxy is the alias of an internal target, else of an external
 // one, else "outros" when it has a target, "" when it has none — and the
 // list filters by it.
 func TestDNSService_ProxyFromAliases(t *testing.T) {
@@ -22,8 +23,8 @@ func TestDNSService_ProxyFromAliases(t *testing.T) {
 	rows := [][4]string{
 		{"old.pi.gov.br", "10.0.122.94", "200.23.153.234", "Antigo"},
 		{"new-inside.pi.gov.br", "10.0.100.58", "", "Novo"},
-		// Both views name a proxy: the outside answer wins.
-		{"moved.pi.gov.br", "10.0.100.58", "200.23.153.234", "Antigo"},
+		// Both views name a proxy: the inside answer wins.
+		{"moved.pi.gov.br", "10.0.100.58", "200.23.153.234", "Novo"},
 		// One of several addresses is enough; CNAME targets match any case.
 		{"multi.pi.gov.br", "10.0.122.74, 10.0.100.58", "", "Novo"},
 		{"aws.pi.gov.br", "LB-1.elb.amazonaws.com", "", "AWS"},
@@ -68,7 +69,7 @@ func TestDNSService_ProxyFromAliases(t *testing.T) {
 		}
 	}
 
-	for filter, n := range map[string]int{"Antigo": 2, "Novo": 2, "AWS": 1, models.ProxyOther: 1, "none": 1, "": len(rows)} {
+	for filter, n := range map[string]int{"Antigo": 1, "Novo": 3, "AWS": 1, models.ProxyOther: 1, "none": 1, "": len(rows)} {
 		f := models.DNSFilter{Proxy: filter}
 		list, err := svc.List(bg, f)
 		count, cErr := svc.Count(bg, f)
@@ -174,5 +175,22 @@ func TestInternalAnswers(t *testing.T) {
 	})
 	if want := []string{"inside.pi.gov.br", "mixed.pi.gov.br"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("InternalAnswers = %v; want %v", got, want)
+	}
+}
+
+// A lookup that fails for the connection's sake is not an answer: the name is
+// reported, never recorded as "not public". IP literals are skipped.
+func TestExternalTargets_LookupErrorIsNotAnAnswer(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // every lookup fails, none with "no such host"
+	var seen []string
+	items, unresolved := service.ExternalTargets(ctx, []string{"portal.pi.gov.br", "10.0.0.1"}, "", func(domain, _ string, ok bool) {
+		seen = append(seen, fmt.Sprintf("%s %v", domain, ok))
+	})
+	if !reflect.DeepEqual(seen, []string{"portal.pi.gov.br false"}) {
+		t.Fatalf("onDone saw %v; want one call for the looked-up name", seen)
+	}
+	if len(items) != 0 || !reflect.DeepEqual(unresolved, []string{"portal.pi.gov.br"}) {
+		t.Fatalf("items = %+v, unresolved = %v; want no item and the name unresolved", items, unresolved)
 	}
 }

@@ -259,7 +259,7 @@ export interface DNSRecord {
   // from outside; set with an empty ext_target = not public.
   ext_target?: string;
   ext_observed_at?: string | null;
-  // Read-only: the alias of an external target, else of an internal one;
+  // Read-only: the alias of an internal target, else of an external one;
   // "outros" for a target no alias claims; "" when the name resolved nowhere.
   proxy?: string;
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { groupItems, type Relation } from "./grouping.ts";
+import { groupItems, groupByValue, type Relation } from "./grouping.ts";
 
 const hosts = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }];
 const services = new Map([[10, "web"], [11, "api"]]);
@@ -32,4 +32,15 @@ test("reads links in either direction", () => {
 test("no unlinked group when everything is linked", () => {
   const got = groupItems([{ id: 2 }], "host", "service", relations, services, "none");
   assert.deepEqual(got.map((g) => g.id), [10]);
+});
+
+test("groups by a value of the item, named keys last", () => {
+  const dns = [{ d: "a", proxy: "outros" }, { d: "b", proxy: "Novo" }, { d: "c", proxy: "" }, { d: "e", proxy: "Antigo" }, { d: "f", proxy: "Novo" }];
+  const label = (k: string) => (k === "outros" ? "Other" : k === "" ? "No target" : k);
+  const got = groupByValue(dns, (r) => r.proxy, label, ["outros", ""]);
+  assert.deepEqual(
+    got.map((g) => [g.label, g.items.map((r) => r.d)]),
+    [["Antigo", ["e"]], ["Novo", ["b", "f"]], ["Other", ["a"]], ["No target", ["c"]]],
+  );
+  assert.deepEqual(got.map((g) => g.id), [0, 1, 2, 3]);
 });
