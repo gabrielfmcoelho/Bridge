@@ -14,6 +14,7 @@ import { ICON_PATHS } from "@/lib/icon-paths";
 import { certState, certTone, certDaysLeft, certValidityPct } from "@/lib/dnsCert";
 import { dnsSiteUrl } from "@/lib/webDns";
 import { certLabel } from "./CertBadge";
+import { proxyLabel, proxyTarget } from "./ProxyBadge";
 import type { DNSRecord } from "@/lib/types";
 
 export default function DnsCard({ dns }: { dns: DNSRecord }) {
@@ -66,6 +67,8 @@ export default function DnsCard({ dns }: { dns: DNSRecord }) {
             { label: t("host.entity"), value: dns.main_entidade || "" },
             { label: t("dns.certificate"), value: certLabel(dns, t) },
             { label: t("dns.certIssuer"), value: dns.cert_issuer || "" },
+            { label: t("dns.proxy"), value: proxyLabel(dns, t) },
+            { label: t("dns.target"), value: proxyTarget(dns), mono: true },
           ]}
         />
 

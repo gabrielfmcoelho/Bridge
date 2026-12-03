@@ -837,6 +837,9 @@ export const dnsAPI = {
   // Probes every visible https record synchronously — can outlive the 120s default.
   scanCerts: () => request<{ scanned: number; ok: number; failed: number; observed: number; online: number }>("/api/dns/cert-scan", { method: "POST" }, 10 * 60_000),
   scanCert: (id: number) => api.post<import("./types").DNSRecord>(`/api/dns/${id}/cert-scan`),
+  proxyAliases: () => api.get<{ aliases: import("./types").DNSProxyAlias[] }>("/api/dns/proxy-aliases").then((r) => r.aliases),
+  setProxyAliases: (aliases: import("./types").DNSProxyAlias[]) =>
+    api.put<{ aliases: import("./types").DNSProxyAlias[] }>("/api/dns/proxy-aliases", { aliases }).then((r) => r.aliases),
 };
 
 // Bulk Import

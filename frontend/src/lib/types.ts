@@ -254,6 +254,20 @@ export interface DNSRecord {
   obs_https_status?: number;
   obs_status?: "" | "online" | "no_content" | "error" | "offline";
   observed_at?: string | null;
+  // The name as resolved from outside the network (`sshcm dns-external-scan`;
+  // obs_target is Bridge's inside view). ext_observed_at null = never scanned
+  // from outside; set with an empty ext_target = not public.
+  ext_target?: string;
+  ext_observed_at?: string | null;
+  // Read-only: the alias of an external target, else of an internal one;
+  // "outros" for a target no alias claims; "" when the name resolved nowhere.
+  proxy?: string;
+}
+
+/** Names the entry point behind one address or CNAME target. */
+export interface DNSProxyAlias {
+  target: string;
+  alias: string;
 }
 
 export interface Project {

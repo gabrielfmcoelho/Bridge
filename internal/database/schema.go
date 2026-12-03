@@ -19,6 +19,7 @@ var TableCopyOrder = []string{
 	"contacts",
 	"hosts",
 	"dns_records",
+	"dns_proxy_aliases",
 	"projects",
 	"external_tools",
 	"tags",

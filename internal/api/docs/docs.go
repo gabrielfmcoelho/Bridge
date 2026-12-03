@@ -4463,6 +4463,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "description": "Filter by proxy: an alias, outros (a target no alias claims) or none (no target)",
+                        "name": "proxy",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "Sort column",
                         "name": "sort_by",
                         "in": "query"
@@ -4573,6 +4579,134 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/service.CertScanSummary"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/dns/external-scan": {
+            "post": {
+                "description": "Editor+. Posted by ` + "`" + `sshcm dns-external-scan` + "`" + `, run off the VPN: Bridge's own probe only sees the internal answer. Sets ext_target on the visible records holding each domain (an empty target = the name is not public); domains with no such record come back in unknown. One invalid target and nothing is written (400).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dns"
+                ],
+                "summary": "Record the DNS answers seen from outside the network",
+                "parameters": [
+                    {
+                        "description": "Domains and their external targets",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.externalScanBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.ExternalScanSummary"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/dns/proxy-aliases": {
+            "get": {
+                "description": "Any role. Each alias names the entry point behind one target (an address or a CNAME target); several targets may share an alias. A record's proxy is the alias of one of its external targets, else of an internal one.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dns"
+                ],
+                "summary": "List the proxy aliases",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.proxyAliasesBody"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Admin. The whole list is swapped. A blank target or alias, a target listed twice, or the reserved aliases outros / none answer 400.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dns"
+                ],
+                "summary": "Replace the proxy aliases",
+                "parameters": [
+                    {
+                        "description": "The new list",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.proxyAliasesBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.proxyAliasesBody"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
                         }
                     },
                     "401": {
@@ -22785,6 +22919,12 @@ const docTemplate = `{
                 "domain": {
                     "type": "string"
                 },
+                "ext_observed_at": {
+                    "type": "string"
+                },
+                "ext_target": {
+                    "type": "string"
+                },
                 "has_https": {
                     "type": "boolean"
                 },
@@ -22826,6 +22966,9 @@ const docTemplate = `{
                     "items": {
                         "type": "integer"
                     }
+                },
+                "proxy": {
+                    "type": "string"
                 },
                 "responsaveis": {
                     "type": "array",
@@ -23040,6 +23183,17 @@ const docTemplate = `{
                 },
                 "scope": {
                     "type": "string"
+                }
+            }
+        },
+        "api.externalScanBody": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.ExternalScanItem"
+                    }
                 }
             }
         },
@@ -23879,6 +24033,12 @@ const docTemplate = `{
                 "domain": {
                     "type": "string"
                 },
+                "ext_observed_at": {
+                    "type": "string"
+                },
+                "ext_target": {
+                    "type": "string"
+                },
                 "has_https": {
                     "type": "boolean"
                 },
@@ -23913,6 +24073,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "observed_at": {
+                    "type": "string"
+                },
+                "proxy": {
                     "type": "string"
                 },
                 "responsavel": {
@@ -24986,6 +25149,17 @@ const docTemplate = `{
                 },
                 "token_secret": {
                     "type": "string"
+                }
+            }
+        },
+        "api.proxyAliasesBody": {
+            "type": "object",
+            "properties": {
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.DNSProxyAlias"
+                    }
                 }
             }
         },
@@ -27297,6 +27471,17 @@ const docTemplate = `{
                 }
             }
         },
+        "models.DNSProxyAlias": {
+            "type": "object",
+            "properties": {
+                "alias": {
+                    "type": "string"
+                },
+                "target": {
+                    "type": "string"
+                }
+            }
+        },
         "models.DNSRecord": {
             "type": "object",
             "properties": {
@@ -27331,6 +27516,12 @@ const docTemplate = `{
                 "domain": {
                     "type": "string"
                 },
+                "ext_observed_at": {
+                    "type": "string"
+                },
+                "ext_target": {
+                    "type": "string"
+                },
                 "has_https": {
                     "type": "boolean"
                 },
@@ -27356,6 +27547,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "observed_at": {
+                    "type": "string"
+                },
+                "proxy": {
                     "type": "string"
                 },
                 "responsavel": {
@@ -30010,6 +30204,12 @@ const docTemplate = `{
                 "domain": {
                     "type": "string"
                 },
+                "ext_observed_at": {
+                    "type": "string"
+                },
+                "ext_target": {
+                    "type": "string"
+                },
                 "has_https": {
                     "type": "boolean"
                 },
@@ -30056,6 +30256,9 @@ const docTemplate = `{
                 },
                 "projects_count": {
                     "type": "integer"
+                },
+                "proxy": {
+                    "type": "string"
                 },
                 "responsavel": {
                     "type": "string"
@@ -30109,6 +30312,31 @@ const docTemplate = `{
                 },
                 "osv_vulns_deferred": {
                     "description": "Left for the next run when the time box closed first.",
+                    "type": "integer"
+                }
+            }
+        },
+        "service.ExternalScanItem": {
+            "type": "object",
+            "properties": {
+                "domain": {
+                    "type": "string"
+                },
+                "target": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.ExternalScanSummary": {
+            "type": "object",
+            "properties": {
+                "unknown": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "updated": {
                     "type": "integer"
                 }
             }

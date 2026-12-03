@@ -14,7 +14,7 @@ import { canTransition } from "@/lib/requests";
 import { extractJSON, coerceToSchema, coercePriority } from "@/lib/aiDraft";
 import type {
   Offering, ServiceRequest, RequestEvent, RequestStatus, CatalogHit, AssetGrantsInput,
-  Host, Service, DNSRecord, Project, ApiCatalog, ExternalTool, Database, OSUpdateRun, OSUpdateResult, ReleaseReport, RiskWarning, WebRoute,
+  Host, Service, DNSRecord, DNSProxyAlias, Project, ApiCatalog, ExternalTool, Database, OSUpdateRun, OSUpdateResult, ReleaseReport, RiskWarning, WebRoute,
   VulnFinding, DependencyDetail, DependencyGroup,
 } from "@/lib/types";
 import {
@@ -404,6 +404,20 @@ function pickOffering(body: OfferingBody): Partial<Offering> {
   return out;
 }
 
+// ── DNS proxy aliases ─────────────────────────────────────────────────────
+// ponytail: module state, not in db — a mock reset keeps the edited list.
+let mockProxyAliases: DNSProxyAlias[] = [
+  { target: "200.23.153.234", alias: "Antigo" },
+  { target: "10.0.100.58", alias: "Novo" },
+  { target: "200.23.153.160", alias: "Novo" },
+];
+// The backend's rule: alias of an external target, else of an internal one,
+// else "outros" when there is a target at all.
+function withProxy(d: DNSRecord): DNSRecord {
+  const aliasOf = (targets?: string) => mockProxyAliases.find((a) => (targets ?? "").toLowerCase().split(", ").includes(a.target))?.alias;
+  return { ...d, proxy: aliasOf(d.ext_target) ?? aliasOf(d.obs_target) ?? (d.ext_target || d.obs_target ? "outros" : "") };
+}
+
 // ── DNS certificate scan ──────────────────────────────────────────────────
 // Fakes a probe, varied by id so one scan shows every tier: id%3 → 1 valid
 // (90d), 2 expiring in 5d, 0 expired. Dates are relative to now; the seed stays
@@ -423,7 +437,12 @@ function mockCertScan(d: DNSRecord): DNSRecord {
     cert_checked_at: iso(0),
     // Observation varies on the same id%3: online, no content, offline.
     obs_record_type: "A",
-    obs_target: "200.23.153.234",
+    // Inside view: the new proxy's internal address, or a backend. Outside
+    // (what `sshcm dns-external-scan` would post): old proxy, new proxy, an
+    // address no alias claims.
+    obs_target: ["10.0.122.94", "10.0.100.58", "10.0.122.78"][d.id % 3],
+    ext_target: ["200.23.153.234", "200.23.153.160", "200.23.153.236"][d.id % 3],
+    ext_observed_at: iso(0),
     obs_http_status: [0, 301, 404][d.id % 3],
     obs_https_status: [0, 200, 503][d.id % 3],
     obs_status: (["offline", "online", "no_content"] as const)[d.id % 3],
@@ -856,7 +875,19 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
   }
   if (method === "GET" && p === "hosts") return json(paginate(db.hosts, qs.get("page"), qs.get("per_page")));
   if (method === "GET" && p === "services") return json(paginate(db.services, qs.get("page"), qs.get("per_page")));
-  if (method === "GET" && p === "dns") return json(paginate(db.dns, qs.get("page"), qs.get("per_page")));
+  if (method === "GET" && p === "dns") {
+    const proxy = qs.get("proxy");
+    const rows = db.dns.map(withProxy).filter((d) => !proxy || (d.proxy || "none") === proxy);
+    return json(paginate(rows, qs.get("page"), qs.get("per_page")));
+  }
+  // Literal routes first: they must not be read as a dns id.
+  if (method === "GET" && p === "dns/proxy-aliases") return json({ aliases: mockProxyAliases });
+  if (method === "PUT" && p === "dns/proxy-aliases") {
+    if (currentUser().role !== "admin") return json({ error: "forbidden" }, 403);
+    const body = await readJSON<{ aliases?: DNSProxyAlias[] }>(request);
+    mockProxyAliases = (body.aliases ?? []).map((a) => ({ target: a.target.trim().toLowerCase(), alias: a.alias.trim() }));
+    return json({ aliases: mockProxyAliases });
+  }
   // Literal route first: "cert-scan" must not be read as a dns id.
   if (method === "POST" && p === "dns/cert-scan") {
     // ponytail: the mock probes every record's cert too; only has_https ones are counted.
@@ -869,7 +900,7 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
   if (method === "GET" && segs[0] === "dns" && segs.length === 2) {
     const record = db.dns.find((d) => d.id === Number(segs[1]));
     return record
-      ? json({ dns_record: record, tags: record.tags ?? [], host_ids: record.host_ids ?? [], service_ids: record.service_ids ?? [], project_ids: record.project_ids ?? [], responsaveis: [],
+      ? json({ dns_record: withProxy(record), tags: record.tags ?? [], host_ids: record.host_ids ?? [], service_ids: record.service_ids ?? [], project_ids: record.project_ids ?? [], responsaveis: [],
         web_routes: mockWebRoutes().filter((r) => r.dns_id === record.id) })
       : notFound("DNS record not found");
   }

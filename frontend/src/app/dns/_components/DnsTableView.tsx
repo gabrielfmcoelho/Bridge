@@ -10,6 +10,7 @@ import Icon from "@/components/ui/Icon";
 import { ICON_PATHS } from "@/lib/icon-paths";
 import { dnsSiteUrl } from "@/lib/webDns";
 import CertBadge from "./CertBadge";
+import ProxyBadge from "./ProxyBadge";
 import type { DNSRecord } from "@/lib/types";
 
 // Server-driven table (inventory pagination). `records` is ONE server page
@@ -18,7 +19,7 @@ import type { DNSRecord } from "@/lib/types";
 // via onSortChange (→ server refetch). https/tags aren't server-sortable.
 const PER_PAGE = 20;
 type Sort = { field: string; direction: "asc" | "desc" };
-type ColKey = "domain" | "https" | "cert_expires_at" | "situacao" | "responsavel" | "tags" | "site";
+type ColKey = "domain" | "https" | "cert_expires_at" | "proxy" | "situacao" | "responsavel" | "tags" | "site";
 
 interface DnsTableViewProps {
   records: DNSRecord[];
@@ -40,6 +41,7 @@ export default function DnsTableView({ records, total, tablePage, onPageChange, 
           { key: "domain" as ColKey, label: t("dns.domain") },
           { key: "https" as ColKey, label: t("topology.https"), sortable: false },
           { key: "cert_expires_at" as ColKey, label: t("dns.certificate") },
+          { key: "proxy" as ColKey, label: t("dns.proxy") },
           { key: "situacao" as ColKey, label: t("common.status") },
           { key: "responsavel" as ColKey, label: t("dns.responsavel") },
           { key: "tags" as ColKey, label: t("common.tags"), sortable: false },
@@ -68,6 +70,7 @@ export default function DnsTableView({ records, total, tablePage, onPageChange, 
                 )}
               </td>
               <td className="px-4 py-2.5"><CertBadge dns={dns} /></td>
+              <td className="px-4 py-2.5"><ProxyBadge dns={dns} /></td>
               <td className="px-4 py-2.5">
                 <SituacaoText situacao={dns.situacao} />
               </td>

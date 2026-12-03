@@ -1105,6 +1105,10 @@ definitions:
         type: string
       domain:
         type: string
+      ext_observed_at:
+        type: string
+      ext_target:
+        type: string
       has_https:
         type: boolean
       host_ids:
@@ -1133,6 +1137,8 @@ definitions:
         items:
           type: integer
         type: array
+      proxy:
+        type: string
       responsaveis:
         items:
           $ref: '#/definitions/models.ResponsavelInput'
@@ -1274,6 +1280,13 @@ definitions:
         type: integer
       scope:
         type: string
+    type: object
+  api.externalScanBody:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/service.ExternalScanItem'
+        type: array
     type: object
   api.filterSpecRequest:
     properties:
@@ -1847,6 +1860,10 @@ definitions:
         type: string
       domain:
         type: string
+      ext_observed_at:
+        type: string
+      ext_target:
+        type: string
       has_https:
         type: boolean
       host_ids:
@@ -1870,6 +1887,8 @@ definitions:
       observacoes:
         type: string
       observed_at:
+        type: string
+      proxy:
         type: string
       responsavel:
         type: string
@@ -2599,6 +2618,13 @@ definitions:
         type: string
       token_secret:
         type: string
+    type: object
+  api.proxyAliasesBody:
+    properties:
+      aliases:
+        items:
+          $ref: '#/definitions/models.DNSProxyAlias'
+        type: array
     type: object
   api.reissueBundleRequest:
     properties:
@@ -4164,6 +4190,13 @@ definitions:
           for.'
         type: object
     type: object
+  models.DNSProxyAlias:
+    properties:
+      alias:
+        type: string
+      target:
+        type: string
+    type: object
   models.DNSRecord:
     properties:
       cert_checked_at:
@@ -4187,6 +4220,10 @@ definitions:
         type: string
       domain:
         type: string
+      ext_observed_at:
+        type: string
+      ext_target:
+        type: string
       has_https:
         type: boolean
       id:
@@ -4204,6 +4241,8 @@ definitions:
       observacoes:
         type: string
       observed_at:
+        type: string
+      proxy:
         type: string
       responsavel:
         type: string
@@ -6035,6 +6074,10 @@ definitions:
         type: string
       domain:
         type: string
+      ext_observed_at:
+        type: string
+      ext_target:
+        type: string
       has_https:
         type: boolean
       host_ids:
@@ -6067,6 +6110,8 @@ definitions:
         type: string
       projects_count:
         type: integer
+      proxy:
+        type: string
       responsavel:
         type: string
       services_count:
@@ -6102,6 +6147,22 @@ definitions:
         type: integer
       osv_vulns_deferred:
         description: Left for the next run when the time box closed first.
+        type: integer
+    type: object
+  service.ExternalScanItem:
+    properties:
+      domain:
+        type: string
+      target:
+        type: string
+    type: object
+  service.ExternalScanSummary:
+    properties:
+      unknown:
+        items:
+          type: string
+        type: array
+      updated:
         type: integer
     type: object
   service.HostDetail:
@@ -10231,6 +10292,11 @@ paths:
         in: query
         name: cert
         type: string
+      - description: 'Filter by proxy: an alias, outros (a target no alias claims)
+          or none (no target)'
+        in: query
+        name: proxy
+        type: string
       - description: Sort column
         in: query
         name: sort_by
@@ -10495,6 +10561,97 @@ paths:
           schema:
             $ref: '#/definitions/httpx.ErrorResponse'
       summary: Scan every record (DNS, HTTP status, certificate)
+      tags:
+      - dns
+  /api/dns/external-scan:
+    post:
+      consumes:
+      - application/json
+      description: 'Editor+. Posted by `sshcm dns-external-scan`, run off the VPN:
+        Bridge''s own probe only sees the internal answer. Sets ext_target on the
+        visible records holding each domain (an empty target = the name is not public);
+        domains with no such record come back in unknown. One invalid target and nothing
+        is written (400).'
+      parameters:
+      - description: Domains and their external targets
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.externalScanBody'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/service.ExternalScanSummary'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Record the DNS answers seen from outside the network
+      tags:
+      - dns
+  /api/dns/proxy-aliases:
+    get:
+      description: Any role. Each alias names the entry point behind one target (an
+        address or a CNAME target); several targets may share an alias. A record's
+        proxy is the alias of one of its external targets, else of an internal one.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.proxyAliasesBody'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: List the proxy aliases
+      tags:
+      - dns
+    put:
+      consumes:
+      - application/json
+      description: Admin. The whole list is swapped. A blank target or alias, a target
+        listed twice, or the reserved aliases outros / none answer 400.
+      parameters:
+      - description: The new list
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.proxyAliasesBody'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.proxyAliasesBody'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Replace the proxy aliases
       tags:
       - dns
   /api/dns/trash:

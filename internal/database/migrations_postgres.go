@@ -2286,4 +2286,15 @@ var migrationsPostgres = []string{
 	// as the host's scan found. It lets the scan's root probes and the root
 	// operations run on a key-only host with no stored password.
 	`ALTER TABLE hosts ADD COLUMN IF NOT EXISTS sudo_nopasswd BOOLEAN NOT NULL DEFAULT FALSE;`,
+
+	// Version 137: what a name resolves to from outside the network
+	// (ext_target, posted by `sshcm dns-external-scan`; ext_observed_at set
+	// with an empty target = not public), and the aliases that name the
+	// entry point behind a target, internal or external.
+	`ALTER TABLE dns_records ADD COLUMN IF NOT EXISTS ext_target TEXT NOT NULL DEFAULT '';
+	ALTER TABLE dns_records ADD COLUMN IF NOT EXISTS ext_observed_at TIMESTAMPTZ;
+	CREATE TABLE IF NOT EXISTS dns_proxy_aliases (
+		target TEXT PRIMARY KEY,
+		alias  TEXT NOT NULL
+	);`,
 }

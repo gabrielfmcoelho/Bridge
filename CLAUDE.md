@@ -93,7 +93,7 @@ are `(asset_type, asset_id, entidade_id, relation)` with
 Postgres only (`internal/database/dialect.go`); `SSHCM_DB_DSN` is required.
 Migrations are Go string literals appended to the `migrationsPostgres` slice
 in `internal/database/migrations_postgres.go`, one `// Version N` comment
-per element, currently at **v136**. Use idempotent idioms:
+per element, currently at **v137**. Use idempotent idioms:
 `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`,
 `INSERT ... ON CONFLICT DO NOTHING`.
 A test about one migration must find it **by its content**, never as "the last
@@ -514,6 +514,25 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   row. A card whose data all rides on other rows is `elsewhere`: not drawn,
   not listed. A new section needs its rule in `sectionState`, mirroring the
   component's own empty rule.
+- DNS proxy (v137, `internal/service/dns_proxy.go`): a record has two
+  scan-owned targets — `obs_target`, what Bridge's server resolves (the inside
+  view: a backend or a proxy's internal address), and `ext_target`, what the
+  name resolves to outside the network. The outside one is posted by hand:
+  `sshcm dns-external-scan` (`cmd/dns_external_scan.go`), run on a notebook
+  **off the VPN**, lists the domains, resolves them with the probe's own
+  `resolve` and posts `POST /api/dns/external-scan` (editor; by domain, only
+  records the caller sees, the rest come back in `unknown`). It refuses to post
+  when an answer is a private address (`InternalAnswers`; names that spell
+  their address, `…10.0.122.91.sslip.io`, don't count); `--file` posts a
+  prepared payload. `ext_observed_at` set with an empty target = not public.
+  `dns_proxy_aliases` (target → alias, several targets per alias; `GET`/`PUT
+  /api/dns/proxy-aliases`, admin writes, edited from the DNS list's bulk menu)
+  names the entry point behind a target. `proxy` on every DNS read is computed
+  in SQL (`dnsProxyExpr`): alias of an external target, else of an internal
+  one, else `outros` (`models.ProxyOther`) when the record has a target, `""`
+  when it resolved nowhere. Never stored, so an alias edit re-labels every
+  record at once. `?proxy=` filters by alias, `outros` or `none`; the aliases
+  `outros` / `none` are reserved.
 - List endpoints return `{data, meta:{page,per_page,total}}`
   (`internal/api/list.go`), unwrapped client-side by `getList` /
   `getListPaginated` in `frontend/src/lib/api.ts`.

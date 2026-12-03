@@ -1,0 +1,155 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gabrielfmcoelho/ssh-config-manager/internal/models"
+)
+
+// ErrDNSProxyInput marks a proxy alias list or an external scan payload the
+// caller must fix (400); the message says what.
+var ErrDNSProxyInput = errors.New("invalid input")
+
+// ProxyAliases returns the proxy alias list.
+func (s *DNSService) ProxyAliases(ctx context.Context) ([]models.DNSProxyAlias, error) {
+	return s.dns.ProxyAliases(ctx)
+}
+
+// SetProxyAliases replaces the alias list and returns it as stored. Targets
+// are trimmed and lowercased. Refused: a blank target or alias, a target
+// listed twice, and the two names the proxy filter keeps for itself.
+func (s *DNSService) SetProxyAliases(ctx context.Context, list []models.DNSProxyAlias) ([]models.DNSProxyAlias, error) {
+	seen := map[string]bool{}
+	for i := range list {
+		a := &list[i]
+		a.Target = strings.ToLower(strings.TrimSpace(a.Target))
+		a.Alias = strings.TrimSpace(a.Alias)
+		switch {
+		case a.Target == "" || a.Alias == "":
+			return nil, fmt.Errorf("%w: target and alias are required", ErrDNSProxyInput)
+		case !validTarget(a.Target) || strings.Contains(a.Target, ","):
+			return nil, fmt.Errorf("%w: target %q is not an address or a host name", ErrDNSProxyInput, a.Target)
+		case strings.EqualFold(a.Alias, models.ProxyOther) || strings.EqualFold(a.Alias, "none"):
+			return nil, fmt.Errorf("%w: alias %q is reserved", ErrDNSProxyInput, a.Alias)
+		case seen[a.Target]:
+			return nil, fmt.Errorf("%w: target %q is listed twice", ErrDNSProxyInput, a.Target)
+		}
+		seen[a.Target] = true
+	}
+	if err := s.dns.ReplaceProxyAliases(ctx, list); err != nil {
+		return nil, err
+	}
+	return s.dns.ProxyAliases(ctx)
+}
+
+// ExternalScanItem is one domain as resolved from outside the network:
+// Target in ObsTarget's format, "" when the name is not public.
+type ExternalScanItem struct {
+	Domain string `json:"domain"`
+	Target string `json:"target"`
+}
+
+// ExternalScanSummary: Updated records, and the domains no live record the
+// caller can see holds.
+type ExternalScanSummary struct {
+	Updated int      `json:"updated"`
+	Unknown []string `json:"unknown"`
+}
+
+// RecordExternalScan stores the outside view of each domain. The whole
+// payload is checked first: one bad target and nothing is written.
+func (s *DNSService) RecordExternalScan(ctx context.Context, items []ExternalScanItem) (ExternalScanSummary, error) {
+	for i := range items {
+		it := &items[i]
+		it.Domain = strings.TrimSpace(it.Domain)
+		it.Target = strings.ToLower(strings.TrimSpace(it.Target))
+		if it.Domain == "" || !validTarget(it.Target) {
+			return ExternalScanSummary{}, fmt.Errorf("%w: item %d (%q)", ErrDNSProxyInput, i, it.Domain)
+		}
+	}
+	sum := ExternalScanSummary{Unknown: []string{}}
+	now := time.Now()
+	for _, it := range items {
+		found, err := s.dns.SetExternalTarget(ctx, it.Domain, it.Target, now)
+		if err != nil {
+			return sum, err
+		}
+		if found {
+			sum.Updated++
+		} else {
+			sum.Unknown = append(sum.Unknown, it.Domain)
+		}
+	}
+	return sum, nil
+}
+
+// ExternalTargets resolves each domain with this machine's resolver, the way
+// the native probe does (resolve): off the VPN that is the outside view. IP
+// literals are skipped; a name that doesn't resolve keeps an empty target.
+func ExternalTargets(ctx context.Context, domains []string) []ExternalScanItem {
+	items := make([]ExternalScanItem, 0, len(domains))
+	var (
+		mu  sync.Mutex
+		wg  sync.WaitGroup
+		sem = make(chan struct{}, certScanConcurrency)
+	)
+	for _, domain := range domains {
+		host, _ := certTarget(domain)
+		if net.ParseIP(host) != nil {
+			continue
+		}
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			_, target := resolve(ctx, host)
+			mu.Lock()
+			defer mu.Unlock()
+			items = append(items, ExternalScanItem{Domain: domain, Target: target})
+		})
+	}
+	wg.Wait()
+	return items
+}
+
+// InternalAnswers returns the domains whose target holds a private or
+// loopback address: an outside resolver never answers one, so any here means
+// the scan ran on the VPN (or against the internal DNS). A name that spells
+// the address itself (10.0.122.91.sslip.io) answers it from anywhere and
+// doesn't count.
+func InternalAnswers(items []ExternalScanItem) []string {
+	var domains []string
+	for _, it := range items {
+		for _, addr := range strings.Split(it.Target, ", ") {
+			ip := net.ParseIP(addr)
+			if ip == nil || !(ip.IsPrivate() || ip.IsLoopback()) {
+				continue
+			}
+			if strings.Contains(it.Domain, addr) || strings.Contains(it.Domain, strings.ReplaceAll(addr, ".", "-")) {
+				continue
+			}
+			domains = append(domains, it.Domain)
+			break
+		}
+	}
+	return domains
+}
+
+// validTarget accepts what resolve produces, lowercased: addresses joined
+// with ", " or one host name. Empty is valid (did not resolve).
+func validTarget(t string) bool {
+	if len(t) > 512 {
+		return false
+	}
+	for _, c := range t {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.ContainsRune(".:-_, ", c)) {
+			return false
+		}
+	}
+	return true
+}

@@ -10,7 +10,7 @@ import type { DNSFilters } from "../FilterDrawer";
 import { dnsInsights, dnsBreakdowns, DEFAULT_DNS_INSIGHTS } from "./dnsInsights";
 
 /** The DNS "Dashboard" tab: the KPI tiles, then one bar list per breakdown —
- *  situação, certificate health, issuers, hosts, entidade, tags. */
+ *  situação, certificate health, issuers, proxy, hosts, entidade, tags. */
 export default function DnsDashboard({ records, filters, onApplyFilter }: {
   records: DNSRecord[];
   filters: DNSFilters;
@@ -23,6 +23,7 @@ export default function DnsDashboard({ records, filters, onApplyFilter }: {
     { title: t("inventory.dash.bySituacao"), rows: b.situacao },
     { title: t("dns.dash.certHealth"), rows: b.cert },
     { title: t("dns.dash.byIssuer"), rows: b.issuer },
+    { title: t("dns.dash.byProxy"), rows: b.proxy },
     { title: t("dns.dash.byHost"), rows: b.hosts },
     { title: t("inventory.dash.byEntidade"), rows: b.entidade },
     { title: t("inventory.dash.byTags"), rows: b.tags },
