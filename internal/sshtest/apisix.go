@@ -16,6 +16,12 @@ import (
 // plugin config can hold secrets (client secrets, keys), so it never leaves
 // the VM. Output: "@prefix", "@version", then "@routes|@upstreams|@services
 // <json>", or "@error …". Images without ps are read through /proc.
+//
+// The three lists are fetched at once, 2 s each: a container gets 6 s for the
+// whole web probe, and on the SEAD gateway the upstream list did not come
+// back (24 routes, no upstream). An upstream a route names that the list
+// didn't bring is asked for by id; what still fails is said in "@warn …"
+// lines, kept on the node, instead of reading as "no upstream".
 const apisixInnerScript = `for p in $({ ps -eo args= 2>/dev/null || for f in /proc/[0-9]*/cmdline; do tr '\0' ' ' <"$f" 2>/dev/null; echo; done; } | sed -n 's/^nginx: master process .* -p \([^ ]*\).*/\1/p' | sort -u); do
   p=${p%/}; [ -d "$p/apisix" ] && [ -f "$p/conf/nginx.conf" ] || continue
   P apisix; echo "@prefix $p"
@@ -29,36 +35,80 @@ local http = require("resty.http")
 local cjson = require("cjson.safe")
 local function get(path)
   local h = http.new()
-  h:set_timeout(5000)
+  h:set_timeout(2000)
   local r, e = h:request_uri("http://$a" .. path)
   if not r then return nil, tostring(e) end
   if r.status ~= 200 then return nil, "HTTP " .. r.status end
-  return cjson.decode(r.body)
+  local v = cjson.decode(r.body)
+  if type(v) ~= "table" then return nil, "not JSON" end
+  return v
 end
 local function up(u)
   if type(u) ~= "table" then return nil end
-  return { id = u.id, name = u.name, nodes = u.nodes, scheme = u.scheme, pass_host = u.pass_host, upstream_host = u.upstream_host }
+  local nodes = {}
+  if type(u.nodes) == "table" then
+    for k, n in pairs(u.nodes) do
+      if type(n) == "table" and n.host then nodes[#nodes + 1] = tostring(n.host) .. ":" .. tostring(n.port or 80)
+      elseif type(k) == "string" then nodes[#nodes + 1] = k end
+    end
+  end
+  return { id = u.id, nodes = nodes, scheme = u.scheme, pass_host = u.pass_host, upstream_host = u.upstream_host }
 end
-local function each(path, pick)
-  local list, e = get(path)
-  if type(list) ~= "table" then return nil, e or "not a list" end
+local function route(v)
+  return { id = v.id, uri = v.uri, uris = v.uris, host = v.host, hosts = v.hosts, status = v.status,
+    upstream = up(v.upstream), upstream_id = v.upstream_id, service_id = v.service_id }
+end
+local function service(v)
+  return { id = v.id, hosts = v.hosts, upstream = up(v.upstream), upstream_id = v.upstream_id }
+end
+local function list(path, pick)
+  local l, e = get(path)
+  if not l then return nil, e end
   local out = {}
-  for _, it in ipairs(list) do
+  for _, it in ipairs(l) do
     local v = type(it) == "table" and it.value
     if type(v) == "table" then out[#out + 1] = pick(v) end
   end
   return out
 end
-local routes, e = each("/v1/routes", function(v)
-  return { id = v.id, name = v.name, uri = v.uri, uris = v.uris, host = v.host, hosts = v.hosts, status = v.status,
-    upstream = up(v.upstream), upstream_id = v.upstream_id, service_id = v.service_id }
-end)
+local function wait(th)
+  local ok, a, b = ngx.thread.wait(th)
+  if ok then return a, b end
+  return nil, tostring(a)
+end
+local tr, tu, ts = ngx.thread.spawn(list, "/v1/routes", route), ngx.thread.spawn(list, "/v1/upstreams", up), ngx.thread.spawn(list, "/v1/services", service)
+local routes, e = wait(tr)
 if not routes then io.write("@error " .. tostring(e) .. "\n") return end
-io.write("@routes " .. cjson.encode(routes) .. "\n")
-io.write("@upstreams " .. cjson.encode(each("/v1/upstreams", up) or {}) .. "\n")
-io.write("@services " .. cjson.encode(each("/v1/services", function(v)
-  return { id = v.id, hosts = v.hosts, upstream = up(v.upstream), upstream_id = v.upstream_id }
-end) or {}) .. "\n")
+local ups, ue = wait(tu)
+local svcs, se = wait(ts)
+if not ups then io.write("@warn upstreams: " .. tostring(ue) .. "\n") ups = {} end
+if not svcs then io.write("@warn services: " .. tostring(se) .. "\n") svcs = {} end
+local have, want = {}, {}
+for _, u in ipairs(ups) do if u.id ~= nil then have[tostring(u.id)] = true end end
+local function need(id)
+  if id ~= nil and not have[tostring(id)] and #want < 40 then have[tostring(id)] = true want[#want + 1] = tostring(id) end
+end
+for _, r in ipairs(routes) do need(r.upstream_id) end
+for _, s in ipairs(svcs) do need(s.upstream_id) end
+local ths = {}
+for i, id in ipairs(want) do
+  ths[i] = ngx.thread.spawn(function()
+    local it, err = get("/v1/upstream/" .. id)
+    if not it then return nil, err end
+    local u = up(it.value)
+    if not u then return nil, "no value" end
+    if u.id == nil then u.id = id end
+    return u
+  end)
+end
+for i, th in ipairs(ths) do
+  local u, err = wait(th)
+  if u then ups[#ups + 1] = u else io.write("@warn upstream " .. want[i] .. ": " .. tostring(err) .. "\n") end
+end
+local function line(tag, v) io.write(tag .. " " .. (cjson.encode(v) or "[]") .. "\n") end
+line("@routes", routes)
+line("@upstreams", ups)
+line("@services", svcs)
 LUA
 )" 2>&1 | head -c 262144
   echo
@@ -73,6 +123,10 @@ type APISIXNode struct {
 	Version   string `json:"version,omitempty"`
 	Routes    int    `json:"routes"`
 	Upstreams int    `json:"upstreams"`
+	// Unlinked counts the enabled routes whose upstream is unknown: they
+	// became no site. Warnings is what the Control API refused or didn't answer.
+	Unlinked int      `json:"unlinked,omitempty"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // apisixID reads an id APISIX writes as a string or a number.
@@ -86,12 +140,18 @@ func (id *apisixID) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// apisixNodes reads an upstream's nodes as "host:port": APISIX accepts a list
-// of {host, port} and a map of "host:port" → weight.
+// apisixNodes reads an upstream's nodes as "host:port". The script sends them
+// already so; APISIX itself accepts a list of {host, port} and a map of
+// "host:port" → weight, read too.
 type apisixNodes []string
 
 func (n *apisixNodes) UnmarshalJSON(b []byte) error {
 	*n = nil
+	var addrs []string
+	if json.Unmarshal(b, &addrs) == nil {
+		*n = addrs
+		return nil
+	}
 	var list []struct {
 		Host string `json:"host"`
 		Port int    `json:"port"`
@@ -175,10 +235,13 @@ type apisixService struct {
 func parseAPISIX(text string) []WebServer {
 	var out []WebServer
 	var raw map[string]string
+	var warns []string
 	var prefix, nodeErr string
 	flush := func() {
 		if prefix != "" {
-			out = append(out, apisixServer(prefix, nodeErr, raw))
+			ws := apisixServer(prefix, nodeErr, raw)
+			ws.APISIX.Warnings = warns
+			out = append(out, ws)
 		}
 	}
 	for _, line := range strings.Split(text, "\n") {
@@ -186,9 +249,13 @@ func parseAPISIX(text string) []WebServer {
 		switch tag {
 		case "@prefix":
 			flush()
-			prefix, nodeErr, raw = body, "", map[string]string{}
+			prefix, nodeErr, raw, warns = body, "", map[string]string{}, nil
 		case "@error":
 			nodeErr = body
+		case "@warn":
+			if len(warns) < 20 {
+				warns = append(warns, firstLine(body))
+			}
 		case "@version", "@routes", "@upstreams", "@services":
 			if raw != nil {
 				raw[tag[1:]] = body
@@ -227,14 +294,15 @@ func apisixServer(prefix, nodeErr string, raw map[string]string) WebServer {
 		services[svcs[i].ID] = &svcs[i]
 	}
 	node.Routes, node.Upstreams = len(routes), len(ups)
-	ws.Sites = apisixSites(routes, upstreams, services)
+	ws.Sites, node.Unlinked = apisixSites(routes, upstreams, services)
 	return ws
 }
 
 // apisixSites groups the enabled routes by host ("_" when a route has none,
 // as nginx's default server) and uri, each forwarding to its upstream: the
-// route's own, the one it names, or its service's.
-func apisixSites(routes []apisixRoute, upstreams map[apisixID]*apisixUpstream, services map[apisixID]*apisixService) []WebSite {
+// route's own, the one it names, or its service's. unlinked counts the
+// enabled routes that name an upstream (or a service) the node didn't tell.
+func apisixSites(routes []apisixRoute, upstreams map[apisixID]*apisixUpstream, services map[apisixID]*apisixService) (out []WebSite, unlinked int) {
 	sites := map[string]map[string][]string{}
 	for _, r := range routes {
 		if r.Status != nil && *r.Status == 0 {
@@ -252,7 +320,12 @@ func apisixSites(routes []apisixRoute, upstreams map[apisixID]*apisixUpstream, s
 		}
 		targets := up.targets()
 		if len(targets) == 0 {
-			continue // a route answered by a plugin alone forwards nowhere
+			// A route answered by a plugin alone forwards nowhere; one that
+			// names an upstream we couldn't read is a link we are missing.
+			if up == nil && (r.UpstreamID != "" || r.ServiceID != "") {
+				unlinked++
+			}
+			continue
 		}
 		hosts := []string(r.Hosts)
 		if r.Host != "" {
@@ -287,7 +360,6 @@ func apisixSites(routes []apisixRoute, upstreams map[apisixID]*apisixUpstream, s
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	var out []WebSite
 	for _, n := range names {
 		ws := WebSite{Names: []string{n}}
 		paths := make([]string, 0, len(sites[n]))
@@ -303,5 +375,5 @@ func apisixSites(routes []apisixRoute, upstreams map[apisixID]*apisixUpstream, s
 		}
 		out = append(out, ws)
 	}
-	return out
+	return out, unlinked
 }
