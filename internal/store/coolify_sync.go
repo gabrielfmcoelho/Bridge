@@ -26,6 +26,7 @@ type CoolifyFields struct {
 type CoolifyContainer struct {
 	ID           int64
 	HostID       int64
+	Nickname     string
 	Key          string // normalized discovery key (deploy timestamp dropped)
 	ResourceUUID string // stored, or parsed from the container name
 	Status       string
@@ -41,7 +42,7 @@ func (c CoolifyContainer) Placeholder() bool { return c.Source == "coolify" && c
 // sync runs as admin over the whole inventory).
 func (r *ServiceRepo) ContainersForCoolify(ctx context.Context) ([]CoolifyContainer, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT s.id, COALESCE(MIN(l.host_id), 0), s.container_name, s.discovery_key, s.container_status,
+		SELECT s.id, COALESCE(MIN(l.host_id), 0), s.nickname, s.container_name, s.discovery_key, s.container_status,
 			s.source, s.project_id, s.last_seen_at, s.coolify_resource_uuid
 		FROM services s LEFT JOIN service_host_links l ON l.service_id = s.id
 		WHERE s.deleted_at IS NULL AND s.discovery_kind = 'container'
@@ -54,7 +55,7 @@ func (r *ServiceRepo) ContainersForCoolify(ctx context.Context) ([]CoolifyContai
 	for rows.Next() {
 		var c CoolifyContainer
 		var name, key string
-		if err := rows.Scan(&c.ID, &c.HostID, &name, &key, &c.Status, &c.Source, &c.ProjectID, &c.LastSeenAt, &c.ResourceUUID); err != nil {
+		if err := rows.Scan(&c.ID, &c.HostID, &c.Nickname, &name, &key, &c.Status, &c.Source, &c.ProjectID, &c.LastSeenAt, &c.ResourceUUID); err != nil {
 			return nil, err
 		}
 		if key == "" {
@@ -79,6 +80,19 @@ func (r *ServiceRepo) SetCoolifyFields(ctx context.Context, id int64, f CoolifyF
 			coolify_stack, git_repository, git_branch) IS DISTINCT FROM (?, ?, ?, ?, ?, ?, ?)`,
 		f.ResourceUUID, f.ResourceType, f.Project, f.Environment, f.Stack, f.GitRepository, f.GitBranch, id,
 		f.ResourceUUID, f.ResourceType, f.Project, f.Environment, f.Stack, f.GitRepository, f.GitBranch)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// RenameIf sets a service's nickname to to while it is still from: a name
+// someone changed in between is kept. True when it renamed.
+func (r *ServiceRepo) RenameIf(ctx context.Context, id int64, from, to string) (bool, error) {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE services SET nickname = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND nickname = ? AND deleted_at IS NULL`,
+		to, id, from)
 	if err != nil {
 		return false, err
 	}

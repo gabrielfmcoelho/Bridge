@@ -77,7 +77,8 @@ const (
 // disabled_by_virtualmin.html — a Virtualmin-disabled domain), @@fpm (pool
 // headers and listen lines), @@kong (kongInnerScript: each Kong node's Admin
 // API), @@apisix (apisixInnerScript: each APISIX node's Control API),
-// @@traefik (traefikInnerScript: the names Traefik routes).
+// @@traefik (traefikInnerScript: the names Traefik routes), @@traefiklabels
+// (traefikLabelsScript: router labels, only read on the host).
 // Grepping the enabled globs follows the
 // command-line symlinks, so the path matches apachectl -S's source. Every
 // command is bounded by timeout(1) when present: the root run (runSudoCmd)
@@ -90,7 +91,7 @@ if command -v nginx >/dev/null 2>&1; then P nginx; run nginx -T | head -c 104857
 for b in apachectl apache2ctl httpd; do if command -v $b >/dev/null 2>&1; then P apache; run $b -S | head -n 500; $T grep -lI disabled_by_virtualmin /etc/apache2/sites-enabled/*.conf /etc/httpd/conf.d/*.conf 2>/dev/null | sed 's#^#@disabled #'; break; fi; done
 f=$(ls /etc/php/*/fpm/pool.d/*.conf /etc/php-fpm.d/*.conf /usr/local/etc/php-fpm.d/*.conf 2>/dev/null)
 if [ -n "$f" ]; then P fpm; grep -H -E '^\[|^[[:space:]]*listen[[:space:]]*=' $f; fi
-` + kongInnerScript + apisixInnerScript + traefikInnerScript
+` + kongInnerScript + apisixInnerScript + traefikInnerScript + traefikLabelsScript
 
 // webProbeScript is the whole remote script: the host part, then every
 // running container (up to maxWebContainers) through docker exec. One SSH session.
@@ -196,6 +197,11 @@ func parseWebProbe(raw string) ([]WebServer, string) {
 			servers = append(servers, ws)
 		}
 	}
+	// Labels are the host's: a container frame with a docker CLI (Coolify's
+	// own) would list the same ones again.
+	if lbl, ok := hostSec["traefiklabels"]; ok {
+		servers = withTraefikLabels(servers, parseTraefikLabels(lbl))
+	}
 	return servers, hostSec["nginx"]
 }
 
@@ -206,7 +212,7 @@ func webSections(text string) map[string]string {
 	var b strings.Builder
 	for _, line := range strings.Split(text, "\n") {
 		switch strings.TrimSpace(line) {
-		case "@@nginx", "@@apache", "@@fpm", "@@kong", "@@apisix", "@@traefik":
+		case "@@nginx", "@@apache", "@@fpm", "@@kong", "@@apisix", "@@traefik", "@@traefiklabels":
 			if cur != "" {
 				out[cur] += b.String() // a repeated section (several Kong nodes) appends
 			}

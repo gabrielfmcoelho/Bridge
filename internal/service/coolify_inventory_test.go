@@ -141,7 +141,91 @@ func TestCoolifyInventorySync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sum2.Created != 0 || sum2.Updated != 0 || sum2.ProjectsSet != 0 {
+	if sum2.Created != 0 || sum2.Updated != 0 || sum2.ProjectsSet != 0 || sum2.Renamed != 0 {
 		t.Fatalf("second sync = %+v, want no changes", sum2)
+	}
+}
+
+// A scanned container still named after itself (its name holds the Coolify
+// uuid) takes its resource's name — a stack's part "<stack> · <member>", a
+// database proxy "<db> · proxy" — and a name someone typed is never touched.
+func TestCoolifyInventoryNames(t *testing.T) {
+	ctx := context.Background()
+	_, d := newDNSService(t)
+	const (
+		appUUID   = "lkc0o8c8ck0woo0cgockwgcw"
+		stackUUID = "9ey3c8eeohydnng2ictcjpg0"
+		dbUUID    = "ooosck4c0kkcwogkww0oo0sc"
+		keptUUID  = "a1rwyyxk4rby396m4ooq4ubu"
+	)
+	var host int64
+	if err := d.SQL.QueryRow(`INSERT INTO hosts (nickname, oficial_slug, hostname) VALUES ('h','h','10.0.0.91') RETURNING id`).Scan(&host); err != nil {
+		t.Fatal(err)
+	}
+	repo := store.NewServiceRepo(d.SQL)
+	if err := repo.ReconcileDiscovered(ctx, host, store.DiscoveredInventory{ContainersKnown: true, Containers: []sshtest.ContainerInfo{
+		{ID: "c1", Name: appUUID + "-145523654321", Image: "api:1"},
+		{ID: "c2", Name: "apisix-" + stackUUID + "-20261014T130304", Image: "apache/apisix"},
+		{ID: "c3", Name: dbUUID + "-proxy", Image: "nginx"},
+		{ID: "c4", Name: keptUUID + "-111111111111", Image: "web:1"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	byContainer := map[string]int64{}
+	rows, _ := d.SQL.Query(`SELECT id, container_name FROM services`)
+	for rows.Next() {
+		var id int64
+		var name string
+		rows.Scan(&id, &name)
+		byContainer[name] = id
+	}
+	rows.Close()
+	kept := byContainer[keptUUID+"-111111111111"]
+	if _, err := d.SQL.Exec(`UPDATE services SET nickname = 'Portal (nome dado à mão)' WHERE id = ?`, kept); err != nil {
+		t.Fatal(err)
+	}
+	srv := coolify.ServerRef{UUID: "srv-91", IP: "10.0.0.91"}
+	resources := []coolify.Resource{
+		{UUID: appUUID, Type: "application", Name: "Imóveis PI - API", Server: srv},
+		{UUID: stackUUID, Type: "service", Name: "Gateway de APIs - APISIX + Keycloak", Server: srv, Members: []string{"apisix-" + stackUUID}},
+		{UUID: dbUUID, Type: "database", Name: "Imóveis PI - DB", Server: srv},
+		{UUID: keptUUID, Type: "application", Name: "Portal - Front", Server: srv},
+	}
+	inv := service.NewCoolifyInventoryService(d.SQL)
+	sum, err := inv.Sync(ctx, resources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Renamed != 3 {
+		t.Errorf("renamed = %d, want 3", sum.Renamed)
+	}
+	want := map[string]string{
+		appUUID + "-145523654321":                  "Imóveis PI - API",
+		"apisix-" + stackUUID + "-20261014T130304": "Gateway de APIs - APISIX + Keycloak · apisix",
+		dbUUID + "-proxy":                          "Imóveis PI - DB · proxy",
+		keptUUID + "-111111111111":                 "Portal (nome dado à mão)",
+	}
+	for container, name := range want {
+		var got string
+		if err := d.SQL.QueryRow(`SELECT nickname FROM services WHERE id = ?`, byContainer[container]).Scan(&got); err != nil || got != name {
+			t.Errorf("%s: nickname %q (%v), want %q", container, got, err, name)
+		}
+	}
+	// A later scan keeps the name: nickname is not a scan-owned field.
+	if err := repo.ReconcileDiscovered(ctx, host, store.DiscoveredInventory{ContainersKnown: true, Containers: []sshtest.ContainerInfo{
+		{ID: "c1", Name: appUUID + "-145523654321", Image: "api:1"},
+		{ID: "c2", Name: "apisix-" + stackUUID + "-20261119T150651", Image: "apache/apisix"},
+		{ID: "c3", Name: dbUUID + "-proxy", Image: "nginx"},
+		{ID: "c4", Name: keptUUID + "-111111111111", Image: "web:1"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	var gw string
+	d.SQL.QueryRow(`SELECT nickname FROM services WHERE id = ?`, byContainer["apisix-"+stackUUID+"-20261014T130304"]).Scan(&gw)
+	if gw != "Gateway de APIs - APISIX + Keycloak · apisix" {
+		t.Errorf("after a redeploy and rescan the gateway is named %q", gw)
+	}
+	if again, _ := inv.Sync(ctx, resources); again.Renamed != 0 {
+		t.Errorf("second sync renamed %d", again.Renamed)
 	}
 }

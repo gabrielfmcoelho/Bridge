@@ -21,6 +21,7 @@ type CoolifyInventorySummary struct {
 	MergedDuplicates int      `json:"merged_duplicates"` // redeploy copies folded into their live row
 	ProjectsSet      int      `json:"projects_set"`      // services given a project by the mapping
 	HostsUUIDFilled  int      `json:"hosts_uuid_filled"` // hosts that gained their Coolify server uuid (by IP)
+	Renamed          int      `json:"renamed"`           // scanned containers given their Coolify name
 	APIsLinked       int      `json:"apis_linked"`       // APIs linked to services through their URL's DNS
 	Unmatched        []string `json:"unmatched"`         // resources whose server has no Bridge host
 }
@@ -48,6 +49,8 @@ func NewCoolifyInventoryService(db *sql.DB) *CoolifyInventoryService {
 //     carrying its uuid, or creates offline placeholders on its host when no
 //     scan has seen it (a stack: one per member) — a placeholder is folded into
 //     the real row once a scan finds the container;
+//     A scanned container still named after itself (its name holds the
+//     resource uuid: no person typed it) takes the resource's name;
 //  3. fills hosts' Coolify server uuid found by IP;
 //  4. gives unassigned services the Bridge project mapped to their Coolify
 //     project/environment (exact environment first, then "every environment").
@@ -117,6 +120,15 @@ func (s *CoolifyInventoryService) Sync(ctx context.Context, resources []coolify.
 			sum.Matched++
 			for _, c := range real {
 				ids = append(ids, c.ID)
+				if name := coolifyName(r, c.Key); strings.Contains(c.Nickname, r.UUID) && name != c.Nickname {
+					renamed, err := s.services.RenameIf(ctx, c.ID, c.Nickname, name)
+					if err != nil {
+						return sum, err
+					}
+					if renamed {
+						sum.Renamed++
+					}
+				}
 			}
 			if len(placeholders) > 0 {
 				var dups []int64
@@ -140,11 +152,7 @@ func (s *CoolifyInventoryService) Sync(ctx context.Context, resources []coolify.
 				keys = []string{r.UUID}
 			}
 			for _, key := range keys {
-				nickname := r.Name
-				if len(r.Members) > 0 {
-					nickname = r.Name + " · " + strings.TrimSuffix(key, "-"+r.UUID)
-				}
-				id, err := s.services.CreateCoolifyPlaceholder(ctx, hostID, key, nickname, f)
+				id, err := s.services.CreateCoolifyPlaceholder(ctx, hostID, key, coolifyName(r, key), f)
 				if err != nil {
 					return sum, err
 				}
@@ -175,6 +183,20 @@ func (s *CoolifyInventoryService) Sync(ctx context.Context, resources []coolify.
 	}
 
 	return sum, nil
+}
+
+// coolifyName is how a container of resource r reads in Bridge, from its
+// normalized key: the resource's name for an application or a database
+// ("<uuid>"), "<name> · <member>" for a stack's part ("<member>-<uuid>"),
+// "<name> · proxy" for a database's public proxy ("<uuid>-proxy").
+func coolifyName(r coolify.Resource, key string) string {
+	switch {
+	case key == r.UUID+"-proxy":
+		return r.Name + " · proxy"
+	case strings.HasSuffix(key, "-"+r.UUID):
+		return r.Name + " · " + strings.TrimSuffix(key, "-"+r.UUID)
+	}
+	return r.Name
 }
 
 // mappedProject is the Bridge project for a Coolify project/environment: an

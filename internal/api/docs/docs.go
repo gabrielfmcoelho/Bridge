@@ -23594,6 +23594,10 @@ const docTemplate = `{
                     "description": "services given a project by the mapping",
                     "type": "integer"
                 },
+                "renamed": {
+                    "description": "scanned containers given their Coolify name",
+                    "type": "integer"
+                },
                 "resources": {
                     "type": "integer"
                 },

@@ -662,8 +662,22 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   asked), else only the `Host(...)` expressions of its file provider's
   dynamic files — never the files. Web server kind `traefik`; a target
   written as a Swarm service name resolves to its task container
-  (`containerIs`). Covers Easypanel (file provider on Swarm) and Coolify. Not
-  yet run against a live Traefik.
+  (`containerIs`). Covers Easypanel (file provider on Swarm; 19 names on
+  SAPASP-AVALIE06). Coolify and docker-compose configure Traefik with
+  **container labels**, which its container can't see: the host part
+  (`traefikLabelsScript`, section `@@traefiklabels`, read only from the host,
+  never from a container frame) lists each running container's name and only
+  its `traefik.http.routers.*.{rule,service,tls}` and
+  `traefik.http.services.*.loadbalancer.server.port` labels — middleware
+  labels (basic-auth users) are filtered on the VM. `withTraefikLabels` merges
+  them into the Traefik server the probe met (clearing its "API did not
+  answer" error), targets being the labeled container on its service port.
+- Coolify names (`service.coolifyName`): the Coolify sync gives a scanned
+  container still named after itself (its nickname holds the resource uuid —
+  no person typed it) its resource's name: the resource for an application or
+  database, "<stack> · <member>" for a stack's part, "<db> · proxy" for a
+  database proxy, the same rule as placeholders. `RenameIf` only renames while
+  the name is unchanged; a scan never rewrites a nickname.
 - Daily routines (`internal/api/routines.go`, Settings › Rotinas, admin): once
   a day at a set time in a set timezone (default 04:00 America/Fortaleza)
   Bridge runs the DNS scan and starts a background scan run over the hosts
