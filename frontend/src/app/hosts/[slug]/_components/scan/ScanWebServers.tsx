@@ -61,6 +61,12 @@ function ServerBlock({ server: s, servers, facts, linked, t }: {
           <span className="ml-auto text-[var(--text-muted)]">{t("scan.web.apisixCounts", { routes: String(s.apisix.routes), upstreams: String(s.apisix.upstreams) })}</span>
         </p>
       )}
+      {s.apisix && !s.error && ((s.apisix.unlinked ?? 0) > 0 || (s.apisix.warnings ?? []).length > 0) && (
+        <p className="text-xs text-[var(--warning)] mb-2 break-all">
+          {(s.apisix.unlinked ?? 0) > 0 && t("scan.web.apisixUnlinked", { count: String(s.apisix.unlinked) })}
+          {(s.apisix.warnings ?? []).length > 0 && ` ${s.apisix.warnings!.join(" · ")}`}
+        </p>
+      )}
       {(s.sites ?? []).length > 0 && (
         <Rows>{s.sites!.map((site, i) => <SiteRow key={i} site={site} facts={facts.get(site)} linked={linked} muted={s.stopped} t={t} />)}</Rows>
       )}

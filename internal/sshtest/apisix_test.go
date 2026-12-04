@@ -119,7 +119,7 @@ func TestAPISIXInnerScriptRuns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resty got no program: %v\n%s", err, out)
 	}
-	for _, want := range []string{`request_uri("http://127.0.0.1:9090" .. path)`, `"/v1/routes"`, `io.write("@routes " .. cjson.encode(routes) .. "\n")`} {
+	for _, want := range []string{`request_uri("http://127.0.0.1:9090" .. path)`, `"/v1/routes"`, `"/v1/upstream/" .. id`, `line("@routes", routes)`} {
 		if !strings.Contains(string(prog), want) {
 			t.Errorf("Lua program lacks %q:\n%s", want, prog)
 		}
@@ -134,23 +134,23 @@ func TestAPISIXInnerScriptRuns(t *testing.T) {
 	}
 }
 
-// testdata/apisix-control-3.13.txt is apisixInnerScript's real output: its
-// Lua run by resty against a stand-in Control API whose routes carried plugin
-// secrets (a client secret, a key, a bearer token). shortcut: the Control API
-// itself was a fixture shaped after APISIX 3.13, not a live node.
-func TestParseAPISIXCapture(t *testing.T) {
-	raw, err := os.ReadFile("testdata/apisix-control-3.13.txt")
+// apisixLocations reads a capture and returns its one node and each
+// "site path" → targets.
+func apisixLocations(t *testing.T, file string) (*APISIXNode, map[string][]string) {
+	t.Helper()
+	raw, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, leak := range []string{"plugins", "secret", "SECRET", "Bearer", "client_id"} {
+	// The routes carried a proxy-rewrite plugin setting a header to a canary.
+	for _, leak := range []string{"plugins", "CANARY", "proxy-rewrite", "X-Token"} {
 		if strings.Contains(string(raw), leak) {
-			t.Errorf("the capture holds %q: plugin config left the VM", leak)
+			t.Errorf("%s holds %q: plugin config left the VM", file, leak)
 		}
 	}
 	servers := webServersFrom(webSections(string(raw)))
-	if len(servers) != 1 || servers[0].Kind != "apisix" || servers[0].Error != "" {
-		t.Fatalf("servers = %+v, want one readable apisix node", servers)
+	if len(servers) != 1 || servers[0].Kind != "apisix" || servers[0].Error != "" || servers[0].APISIX == nil {
+		t.Fatalf("%s: servers = %+v, want one readable apisix node", file, servers)
 	}
 	got := map[string][]string{}
 	for _, s := range servers[0].Sites {
@@ -158,10 +158,56 @@ func TestParseAPISIXCapture(t *testing.T) {
 			got[s.Names[0]+" "+l.Path] = l.Proxy
 		}
 	}
+	return servers[0].APISIX, got
+}
+
+// testdata/apisix-control-3.13.txt is apisixInnerScript's real output, run
+// with docker exec inside apache/apisix:3.13.0-debian (etcd-backed) set up
+// the way the SEAD gateway's bootstrap does: upstreams named by id with their
+// nodes as a map and the Host rewritten, routes that reference them, and a
+// plugin whose config holds a canary.
+func TestParseAPISIXCapture(t *testing.T) {
+	node, got := apisixLocations(t, "testdata/apisix-control-3.13.txt")
+	if node.Version != "3.13.0" || node.Routes != 4 || node.Upstreams != 4 || node.Unlinked != 0 || len(node.Warnings) != 0 {
+		t.Errorf("node = %+v, want 4 routes on 4 upstreams, nothing unlinked", node)
+	}
+	gw := "gateway.sead.pi.gov.br "
 	want := map[string][]string{
-		"_ /imoveis/*": {"http://api-imoveis.sead.pi.gov.br:80"},
-		"_ /gestor":    {"http://api-gestor.10.0.122.91.sslip.io:80"},
-		"_ /gestor/*":  {"http://api-gestor.10.0.122.91.sslip.io:80"},
+		// pass_host rewrite: the application's name on the node's port.
+		gw + "/imoveis":   {"http://api-imoveis.sead.pi.gov.br:80"},
+		gw + "/imoveis/*": {"http://api-imoveis.sead.pi.gov.br:80"},
+		gw + "/gestor":    {"http://api-gestor.10.0.122.91.sslip.io:80"},
+		gw + "/gestor/*":  {"http://api-gestor.10.0.122.91.sslip.io:80"},
+		gw + "/realms/apis/protocol/openid-connect/token": {"http://keycloak:8080"},
+		"_ /legado":   {"http://apx-etcd:2379"},
+		"_ /legado/*": {"http://apx-etcd:2379"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("locations =\n%v\nwant\n%v", got, want)
+	}
+}
+
+// testdata/apisix-control-3.13-fallback.txt: the same program (run by that
+// image's resty) against a Control API serving the node's own payloads but no
+// upstream list — what the SEAD gateway did: 24 routes, no upstream. Each
+// upstream a route names is then asked for by id; the two that answer link
+// their routes, the two that don't are counted and said, not passed off as
+// "no upstream".
+func TestParseAPISIXCaptureFallback(t *testing.T) {
+	node, got := apisixLocations(t, "testdata/apisix-control-3.13-fallback.txt")
+	if node.Routes != 4 || node.Upstreams != 2 || node.Unlinked != 2 {
+		t.Errorf("node = %+v, want 4 routes, 2 upstreams fetched by id, 2 routes unlinked", node)
+	}
+	wantWarn := []string{"upstreams: HTTP 404", "upstream keycloak: HTTP 404", "upstream legado-nome: HTTP 404"}
+	if !reflect.DeepEqual(node.Warnings, wantWarn) {
+		t.Errorf("warnings = %q, want %q", node.Warnings, wantWarn)
+	}
+	gw := "gateway.sead.pi.gov.br "
+	want := map[string][]string{
+		gw + "/imoveis":   {"http://api-imoveis.sead.pi.gov.br:80"},
+		gw + "/imoveis/*": {"http://api-imoveis.sead.pi.gov.br:80"},
+		gw + "/gestor":    {"http://api-gestor.10.0.122.91.sslip.io:80"},
+		gw + "/gestor/*":  {"http://api-gestor.10.0.122.91.sslip.io:80"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("locations =\n%v\nwant\n%v", got, want)

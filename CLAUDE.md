@@ -687,9 +687,14 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   `upstream_host` (the node is a shared reverse proxy, the name is the
   application). A target written as a name resolves through that name's DNS
   record first (`remoteIndex.byName`: its one linked service and host), before
-  the address-and-port rule — for every web server kind. The tests run the
-  script's Lua with Kong's `resty` against a stand-in Control API; it has not
-  run against a live APISIX node.
+  the address-and-port rule — for every web server kind. The three lists are fetched at
+  once, 2 s each (a container gets 6 s for the whole web probe); an upstream a
+  route names that the list didn't bring is asked for by id
+  (`/v1/upstream/<id>`), and what still fails is kept on the node
+  (`APISIXNode.Warnings`, `Unlinked`) instead of reading as "no upstream" —
+  on the SEAD gateway the first version read 24 routes and no upstream. The
+  test data is the script's real output inside `apache/apisix:3.13.0-debian`
+  set up like the gateway's bootstrap, both ways.
 - List endpoints return `{data, meta:{page,per_page,total}}`
   (`internal/api/list.go`), unwrapped client-side by `getList` /
   `getListPaginated` in `frontend/src/lib/api.ts`.

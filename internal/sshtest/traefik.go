@@ -38,7 +38,7 @@ const traefikInnerScript = `if command -v traefik >/dev/null 2>&1; then
       [ -f "$R$f" ] && d="$d $(sed -n 's/^[[:space:]]*directory[[:space:]]*[:=][[:space:]]*//p; s/^[[:space:]]*filename[[:space:]]*[:=][[:space:]]*//p' "$R$f" | tr -d "\"'")"
     done
     for x in $d /etc/traefik/dynamic /etc/traefik/conf.d /data/config; do
-      $T grep -rhoE "Host\\(${B}[^)]*\\)" "$R$x" 2>/dev/null
+      $T grep -rhoE "Host\\([${B}\"][^)]*\\)" "$R$x" 2>/dev/null
     done | sort -u | head -n 500 | sed 's/^/@rule /'
   fi
 fi
@@ -66,8 +66,9 @@ type traefikService struct {
 var (
 	// Host(`a`, `b`) — not HostRegexp(...) nor HostSNI(...).
 	traefikHostRule = regexp.MustCompile("\\bHost\\(([^)]*)\\)")
-	traefikPathRule = regexp.MustCompile("\\bPathPrefix\\(`([^`]+)`")
-	traefikQuoted   = regexp.MustCompile("`([^`]+)`")
+	// A v3 rule quotes its values with backticks or double quotes.
+	traefikPathRule = regexp.MustCompile("\\bPathPrefix\\([`\"]([^`\"]+)[`\"]")
+	traefikQuoted   = regexp.MustCompile("[`\"]([^`\"]+)[`\"]")
 )
 
 // traefikHosts lists the names a router rule matches by Host(...).

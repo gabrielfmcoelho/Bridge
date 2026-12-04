@@ -3175,6 +3175,7 @@
       "kongFailingTargets": "destinos com falha: {count}",
       "kongCounts": "{services} serviços · {routes} rotas",
       "apisixCounts": "{routes} rotas · {upstreams} upstreams",
+      "apisixUnlinked": "{count} rotas sem upstream conhecido.",
       "kongTraffic": "Tráfego",
       "kongTrafficValue": "{connections} conexões ativas · {requests} requisições",
       "kongProxyPorts": "Portas do proxy",

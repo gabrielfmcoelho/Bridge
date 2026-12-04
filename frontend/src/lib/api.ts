@@ -435,6 +435,10 @@ export type APISIXNode = {
   version?: string;
   routes: number;
   upstreams: number;
+  /** Enabled routes whose upstream the node didn't tell: they became no site. */
+  unlinked?: number;
+  /** What the Control API refused or didn't answer. */
+  warnings?: string[];
 };
 
 export type WebServer = {

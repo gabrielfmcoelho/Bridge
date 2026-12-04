@@ -60,6 +60,15 @@ func TestParseTraefikRulesAndNothing(t *testing.T) {
 	if rules[0].Error != "" || !reflect.DeepEqual(names, []string{"a.pi.gov.br", "b.pi.gov.br"}) {
 		t.Errorf("rules-only = %+v", rules)
 	}
+	// A v3 rule may quote its names with double quotes instead of backticks.
+	quoted := webServersFrom(webSections("@@traefik\n@rule Host(\"www.sead.pi.gov.br\") && PathPrefix(\"/\")\n@rule Host(\"a.pi.gov.br\", \"b.pi.gov.br\")\n"))
+	names = nil
+	for _, s := range quoted[0].Sites {
+		names = append(names, s.Names[0])
+	}
+	if !reflect.DeepEqual(names, []string{"a.pi.gov.br", "b.pi.gov.br", "www.sead.pi.gov.br"}) {
+		t.Errorf("double-quoted rules = %v", names)
+	}
 	none := webServersFrom(webSections("@@traefik\n"))
 	if len(none) != 1 || none[0].Kind != "traefik" || !strings.HasPrefix(none[0].Error, "Traefik: ") {
 		t.Errorf("silent traefik = %+v, want one node with an error", none)

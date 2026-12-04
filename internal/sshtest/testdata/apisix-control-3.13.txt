@@ -1,6 +1,6 @@
 @@apisix
 @prefix /usr/local/apisix
 @version 3.13.0
-@routes [{"id":"imoveis","uri":"\/imoveis\/*","upstream":{"scheme":"http","pass_host":"rewrite","upstream_host":"api-imoveis.sead.pi.gov.br","nodes":[{"weight":1,"host":"10.153.1.38","port":80}]},"status":1,"name":"imoveis"},{"id":"gestor","uris":["\/gestor","\/gestor\/*"],"upstream_id":"gestor"},{"id":"token","uri":"\/token"}]
-@upstreams [{"scheme":"http","pass_host":"rewrite","id":"gestor","upstream_host":"api-gestor.10.0.122.91.sslip.io","nodes":[{"weight":1,"host":"10.0.122.91","port":80}]}]
+@routes [{"upstream_id":"imoveis","status":1,"id":"imoveis","uris":["\/imoveis","\/imoveis\/*"],"hosts":["gateway.sead.pi.gov.br"]},{"upstream_id":"gestor","status":1,"id":"gestor","uris":["\/gestor","\/gestor\/*"],"hosts":["gateway.sead.pi.gov.br"]},{"upstream_id":"keycloak","status":1,"id":"realm-token","uris":["\/realms\/apis\/protocol\/openid-connect\/token"],"hosts":["gateway.sead.pi.gov.br"]},{"upstream_id":"legado-nome","status":1,"id":"legado-nome","uris":["\/legado","\/legado\/*"]}]
+@upstreams [{"scheme":"http","pass_host":"rewrite","upstream_host":"api-imoveis.sead.pi.gov.br","nodes":["10.153.1.38:80"],"id":"imoveis"},{"scheme":"http","pass_host":"rewrite","upstream_host":"api-gestor.10.0.122.91.sslip.io","nodes":["10.0.122.91:80"],"id":"gestor"},{"scheme":"http","pass_host":"pass","nodes":["keycloak:8080"],"id":"keycloak"},{"scheme":"http","pass_host":"rewrite","upstream_host":"apx-etcd","nodes":["apx-etcd:2379"],"id":"legado-nome"}]
 @services {}
