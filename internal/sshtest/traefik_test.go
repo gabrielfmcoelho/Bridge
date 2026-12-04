@@ -147,3 +147,101 @@ func TestTraefikInnerScriptRuns(t *testing.T) {
 		}
 	})
 }
+
+// Coolify configures Traefik with container labels, which only the host can
+// read. The host's label section fills in the Traefik container that told
+// nothing itself (its error cleared), its routers becoming sites aimed at the
+// labeled containers on their service ports.
+func TestTraefikLabelsFillTheProxy(t *testing.T) {
+	raw := "@@traefiklabels\n" +
+		"/api-imoveis-lkc0-145523\n" +
+		"traefik.http.routers.http-0-lkc0.rule=Host(`api-imoveis.sead.pi.gov.br`) && PathPrefix(`/`)\n" +
+		"traefik.http.routers.https-0-lkc0.rule=Host(`api-imoveis.sead.pi.gov.br`) && PathPrefix(`/`)\n" +
+		"traefik.http.routers.https-0-lkc0.tls=true\n" +
+		"traefik.http.services.http-0-lkc0.loadbalancer.server.port=8000\n" +
+		"/front-only-router\n" +
+		"traefik.http.routers.front.rule=Host(\"imoveis.sead.pi.gov.br\")\n" +
+		"/no-labels\n" +
+		"@@CTR aaaaaaaaaaaa coolify-proxy traefik:v3.1\n" +
+		"@@traefik\n" +
+		"@@exit 0\n"
+	servers, _ := parseWebProbe(raw)
+	if len(servers) != 1 || servers[0].Kind != "traefik" || servers[0].Container != "coolify-proxy" || servers[0].Error != "" {
+		t.Fatalf("servers = %+v, want the coolify-proxy traefik, filled in", servers)
+	}
+	got := map[string][]string{}
+	tls := map[string]bool{}
+	for _, s := range servers[0].Sites {
+		tls[s.Names[0]] = s.TLS
+		for _, l := range s.Locations {
+			got[s.Names[0]+" "+l.Path] = l.Proxy
+		}
+	}
+	want := map[string][]string{
+		// The router names no service: the container's only service port.
+		"api-imoveis.sead.pi.gov.br ": {"http://api-imoveis-lkc0-145523:8000"},
+		// No port label at all: 80.
+		"imoveis.sead.pi.gov.br ": {"http://front-only-router:80"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("locations =\n%v\nwant\n%v", got, want)
+	}
+	if !tls["api-imoveis.sead.pi.gov.br"] || tls["imoveis.sead.pi.gov.br"] {
+		t.Errorf("tls = %v, want it on only where a router says so", tls)
+	}
+
+	// A Traefik whose API answered keeps its sites; labels add what it lacks.
+	api := webServersFrom(webSections(traefikAPISection))
+	merged := withTraefikLabels(api, parseTraefikLabels("/x\ntraefik.http.routers.r.rule=Host(`gestor.sead.pi.gov.br`)\ntraefik.http.routers.n.rule=Host(`novo.pi.gov.br`)\n"))
+	var names []string
+	for _, s := range merged[0].Sites {
+		names = append(names, s.Names[0])
+	}
+	if len(merged) != 1 || !reflect.DeepEqual(names, []string{"agespisa.com.br", "gestor.sead.pi.gov.br", "novo.pi.gov.br", "www.agespisa.com.br"}) {
+		t.Errorf("merged = %v", names)
+	}
+	// No Traefik met: the labels become a host Traefik.
+	if alone := withTraefikLabels(nil, parseTraefikLabels("/x\ntraefik.http.routers.r.rule=Host(`a.pi.gov.br`)\n")); len(alone) != 1 || alone[0].Container != "" || len(alone[0].Sites) != 1 {
+		t.Errorf("alone = %+v", alone)
+	}
+	// Labels found in a container frame (Coolify's own docker CLI) are not read.
+	inFrame := webServersFrom(webSections("@@traefiklabels\n/x\ntraefik.http.routers.r.rule=Host(`a.pi.gov.br`)\n"))
+	if len(inFrame) != 0 {
+		t.Errorf("a label section alone made servers %+v", inFrame)
+	}
+}
+
+// The label script's shell side, run for real with a stand-in docker: only
+// container names and the router/port labels leave — never a middleware's
+// basic-auth users, never another label.
+func TestTraefikLabelsScriptRuns(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh")
+	}
+	bin := t.TempDir()
+	docker := "#!/bin/sh\ncase \"$1\" in\n  ps) printf 'aaa\\nbbb\\n' ;;\n  inspect) printf '%s\\n' '//coolify-app' " +
+		"'traefik.http.routers.r.rule=Host(`app.pi.gov.br`)' " +
+		"'traefik.http.middlewares.auth.basicauth.users=admin:$apr1$SEGREDO' " +
+		"'traefik.http.services.s.loadbalancer.server.port=3000' " +
+		"'coolify.managed=true' " +
+		"'traefik.enable=true' ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(docker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-c", "T=''; P(){ printf '@@%s\\n' \"$1\"; }\n"+traefikLabelsScript)
+	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin"}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("script failed: %v\n%s", err, out)
+	}
+	for _, leak := range []string{"SEGREDO", "basicauth", "middlewares", "coolify.managed", "traefik.enable"} {
+		if strings.Contains(string(out), leak) {
+			t.Errorf("output holds %q:\n%s", leak, out)
+		}
+	}
+	sec := webSections(string(out))["traefiklabels"]
+	sites := parseTraefikLabels(sec)
+	if len(sites) != 1 || sites[0].Names[0] != "app.pi.gov.br" || !reflect.DeepEqual(sites[0].Proxy, []string{"http://coolify-app:3000"}) {
+		t.Fatalf("sites = %+v, from:\n%s", sites, out)
+	}
+}

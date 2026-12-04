@@ -20,8 +20,8 @@ import (
 //     the dynamic files ("@rule ..."), never the files themselves.
 //
 // shortcut: the API is only tried on 8080 (the default entry point); a
-// renamed one falls back to the files, and a label-only setup with no API
-// yields nothing. B holds a backtick: this script sits in a Go raw string.
+// renamed one falls back to the files. A label-only setup (Coolify) is read
+// from the host instead: traefikLabelsScript. B holds a backtick: this script sits in a Go raw string.
 // BRIDGE_ROOT prefixes every path it reads, for the tests' fake root.
 const traefikInnerScript = `if command -v traefik >/dev/null 2>&1; then
   P traefik
@@ -43,6 +43,188 @@ const traefikInnerScript = `if command -v traefik >/dev/null 2>&1; then
   fi
 fi
 `
+
+// traefikLabelsScript runs on the host (webInnerScript, but only the host's
+// "@@traefiklabels" section is read): Coolify and docker-compose configure
+// Traefik through container labels, which the Traefik container can't see.
+// Of every running container's labels only the router rule, its service and
+// tls flag, and the service port go out, after the container's name —
+// middleware labels, where basic-auth users live, are filtered on the VM.
+const traefikLabelsScript = `if command -v docker >/dev/null 2>&1; then
+  DK(){ $T docker "$@" 2>/dev/null || { [ -n "$SUDO" ] && $T sudo -n docker "$@" 2>/dev/null; }; }
+  ids=$(DK ps -q | head -n 200)
+  l=$([ -n "$ids" ] && DK inspect --format '/{{.Name}}{{range $k, $v := .Config.Labels}}{{"\n"}}{{$k}}={{$v}}{{end}}' $ids | grep -E '^/|^traefik\.http\.routers\.[^.=]+\.(rule|service|tls)=|^traefik\.http\.services\.[^.=]+\.loadbalancer\.server\.port=')
+  if printf '%s\n' "$l" | grep -q '^traefik\.http\.routers\.'; then P traefiklabels; printf '%s\n' "$l" | head -n 5000; fi
+fi
+`
+
+// parseTraefikLabels turns the host's @@traefiklabels section into sites: a
+// router's Host names, its PathPrefix as the location, and as target the
+// labeled container itself on the router's service port (the only service's
+// port when the router names none; 80 without any).
+func parseTraefikLabels(text string) []WebSite {
+	type router struct {
+		rule, service string
+		tls           bool
+	}
+	type ctr struct {
+		name    string
+		routers map[string]*router
+		ports   map[string]string
+	}
+	var ctrs []*ctr
+	var cur *ctr
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "/") {
+			cur = &ctr{name: strings.TrimLeft(line, "/"), routers: map[string]*router{}, ports: map[string]string{}}
+			ctrs = append(ctrs, cur)
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if !ok || cur == nil {
+			continue
+		}
+		parts := strings.Split(key, ".")
+		switch {
+		case len(parts) == 5 && parts[1] == "http" && parts[2] == "routers":
+			r := cur.routers[parts[3]]
+			if r == nil {
+				r = &router{}
+				cur.routers[parts[3]] = r
+			}
+			switch parts[4] {
+			case "rule":
+				r.rule = val
+			case "service":
+				r.service = val
+			case "tls":
+				r.tls = val == "true"
+			}
+		case len(parts) == 7 && parts[1] == "http" && parts[2] == "services" && parts[6] == "port":
+			cur.ports[parts[3]] = val
+		}
+	}
+	set := newTraefikSites()
+	for _, c := range ctrs {
+		for _, r := range c.routers {
+			port := c.ports[r.service]
+			if port == "" && len(c.ports) == 1 {
+				for _, p := range c.ports {
+					port = p
+				}
+			}
+			if port == "" {
+				port = "80"
+			}
+			path := ""
+			if m := traefikPathRule.FindStringSubmatch(r.rule); m != nil && m[1] != "/" {
+				path = m[1]
+			}
+			for _, h := range traefikHosts(r.rule) {
+				set.add(h, path, r.tls, []string{"http://" + c.name + ":" + port})
+			}
+		}
+	}
+	return set.sites()
+}
+
+// withTraefikLabels gives the host's label sites to its Traefik: merged by
+// name into the first Traefik server found (its error, if any, cleared — the
+// labels are where this Traefik's routes are), or as a host Traefik when the
+// probe met none.
+func withTraefikLabels(servers []WebServer, sites []WebSite) []WebServer {
+	if len(sites) == 0 {
+		return servers
+	}
+	for i := range servers {
+		if servers[i].Kind != "traefik" {
+			continue
+		}
+		ws := &servers[i]
+		ws.Error = ""
+		at := map[string]int{}
+		for j, s := range ws.Sites {
+			at[s.Names[0]] = j
+		}
+		for _, s := range sites {
+			j, ok := at[s.Names[0]]
+			if !ok {
+				ws.Sites = append(ws.Sites, s)
+				continue
+			}
+			have := &ws.Sites[j]
+			have.TLS = have.TLS || s.TLS
+			for _, l := range s.Locations {
+				known := false
+				for _, hl := range have.Locations {
+					known = known || hl.Path == l.Path
+				}
+				if !known {
+					have.Locations = append(have.Locations, l)
+				}
+			}
+			for _, t := range s.Proxy {
+				have.Proxy = appendUnique(have.Proxy, t)
+			}
+		}
+		sort.Slice(ws.Sites, func(a, b int) bool { return ws.Sites[a].Names[0] < ws.Sites[b].Names[0] })
+		return servers
+	}
+	return append(servers, WebServer{Kind: "traefik", Sites: sites})
+}
+
+// traefikSites gathers sites by name and path, for both Traefik sources.
+type traefikSites struct {
+	tls  map[string]bool
+	locs map[string]map[string][]string
+}
+
+func newTraefikSites() *traefikSites {
+	return &traefikSites{tls: map[string]bool{}, locs: map[string]map[string][]string{}}
+}
+
+func (t *traefikSites) add(name, path string, tls bool, targets []string) {
+	if t.locs[name] == nil {
+		t.locs[name] = map[string][]string{}
+	}
+	t.tls[name] = t.tls[name] || tls
+	if _, ok := t.locs[name][path]; !ok {
+		t.locs[name][path] = nil
+	}
+	for _, x := range targets {
+		t.locs[name][path] = appendUnique(t.locs[name][path], x)
+	}
+}
+
+// sites lists them by name; a name with no known target is still a site.
+func (t *traefikSites) sites() []WebSite {
+	names := make([]string, 0, len(t.locs))
+	for n := range t.locs {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var out []WebSite
+	for _, n := range names {
+		s := WebSite{Names: []string{n}, TLS: t.tls[n]}
+		paths := make([]string, 0, len(t.locs[n]))
+		for p := range t.locs[n] {
+			paths = append(paths, p)
+		}
+		sort.Strings(paths)
+		for _, p := range paths {
+			if len(t.locs[n][p]) == 0 {
+				continue
+			}
+			s.Locations = append(s.Locations, WebLocation{Path: p, Proxy: t.locs[n][p]})
+			for _, x := range t.locs[n][p] {
+				s.Proxy = appendUnique(s.Proxy, x)
+			}
+		}
+		out = append(out, s)
+	}
+	return out
+}
 
 type traefikRouter struct {
 	Name     string `json:"name"`
@@ -102,25 +284,8 @@ func parseTraefik(text string) []WebServer {
 		}
 	}
 	ws := WebServer{Kind: "traefik"}
-	type site struct {
-		tls  bool
-		locs map[string][]string
-	}
-	sites := map[string]*site{}
-	add := func(name, path string, tls bool, targets []string) {
-		st := sites[name]
-		if st == nil {
-			st = &site{locs: map[string][]string{}}
-			sites[name] = st
-		}
-		st.tls = st.tls || tls
-		if _, ok := st.locs[path]; !ok {
-			st.locs[path] = nil
-		}
-		for _, t := range targets {
-			st.locs[path] = appendUnique(st.locs[path], t)
-		}
-	}
+	set := newTraefikSites()
+	add := set.add
 	switch {
 	case routersJSON != "":
 		var routers []traefikRouter
@@ -164,32 +329,10 @@ func parseTraefik(text string) []WebServer {
 			}
 		}
 	default:
+		// Labels read on the host may still fill it in (withTraefikLabels).
 		ws.Error = "Traefik: its API did not answer on 127.0.0.1:8080 and no file provider rule was found"
 		return []WebServer{ws}
 	}
-	names := make([]string, 0, len(sites))
-	for n := range sites {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, n := range names {
-		st := sites[n]
-		s := WebSite{Names: []string{n}, TLS: st.tls}
-		paths := make([]string, 0, len(st.locs))
-		for p := range st.locs {
-			paths = append(paths, p)
-		}
-		sort.Strings(paths)
-		for _, p := range paths {
-			if len(st.locs[p]) == 0 {
-				continue // a name with no known target is still a site
-			}
-			s.Locations = append(s.Locations, WebLocation{Path: p, Proxy: st.locs[p]})
-			for _, t := range st.locs[p] {
-				s.Proxy = appendUnique(s.Proxy, t)
-			}
-		}
-		ws.Sites = append(ws.Sites, s)
-	}
+	ws.Sites = set.sites()
 	return []WebServer{ws}
 }
