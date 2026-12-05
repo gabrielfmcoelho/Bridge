@@ -3,6 +3,7 @@ package api
 import (
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/auth"
@@ -33,8 +34,27 @@ func (s *statusRecorder) Write(b []byte) (int, error) {
 	return s.ResponseWriter.Write(b)
 }
 
+// gatewayDoor is how the request reached the API: the host the API gateway was
+// called on (X-Gateway-Host, which the gateway sets itself — its public domain or
+// its internal address), or "direct" when it didn't come through the gateway.
+// Reached directly, a caller can send the header, so only a hostname shape is
+// kept: it must not be able to forge the rest of the log line.
+func gatewayDoor(r *http.Request) string {
+	h := r.Header.Get("X-Gateway-Host")
+	if h == "" {
+		return "direct"
+	}
+	notHost := func(c rune) bool {
+		return !(c == '.' || c == '-' || c == ':' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z')
+	}
+	if len(h) > 253 || strings.ContainsFunc(h, notHost) {
+		return "invalid"
+	}
+	return h
+}
+
 // loggingMiddleware emits one structured line per request: method, token-scrubbed
-// path, status, latency, and actor. The actor is filled in by auth.RequireAuth
+// path, status, latency, actor and the door it came through (gatewayDoor). The actor is filled in by auth.RequireAuth
 // via the sink installed here (RequireAuth sets the user on a downstream context
 // this middleware can't read back, so the shared sink carries the name up).
 func loggingMiddleware(next http.Handler) http.Handler {
@@ -49,8 +69,8 @@ func loggingMiddleware(next http.Handler) http.Handler {
 		if name == "" {
 			name = "-"
 		}
-		log.Printf("[req] %s %s %d %s actor=%s",
+		log.Printf("[req] %s %s %d %s actor=%s via=%s",
 			r.Method, scrubPath(r.URL.Path), rec.status,
-			time.Since(start).Round(time.Millisecond), name)
+			time.Since(start).Round(time.Millisecond), name, gatewayDoor(r))
 	})
 }
