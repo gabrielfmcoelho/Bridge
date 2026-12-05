@@ -17,7 +17,7 @@ import (
 const apisixSection = `@@apisix
 @prefix /usr/local/apisix
 @version 3.13.0
-@routes [{"id":"imoveis","uri":"/imoveis/*","status":1,"upstream":{"nodes":[{"host":"10.153.1.38","port":80,"weight":1}],"scheme":"http","pass_host":"rewrite","upstream_host":"api-imoveis.sead.pi.gov.br"}},{"id":2,"uris":["/gestor","/gestor/*"],"hosts":["gateway.sead.pi.gov.br"],"upstream_id":"gestor"},{"id":"legado","uri":"/legado/*","host":"api.sead.pi.gov.br","service_id":7},{"id":"off","uri":"/off","status":0,"upstream_id":"gestor"},{"id":"token","uri":"/token"}]
+@routes [{"id":"imoveis","uri":"/imoveis/*","status":1,"upstream":{"nodes":[{"host":"10.153.1.38","port":80,"weight":1}],"scheme":"http","pass_host":"rewrite","upstream_host":"api-imoveis.sead.pi.gov.br"}},{"id":2,"name":"gestor","plugin_names":["openid-connect","proxy-rewrite"],"managed":true,"uris":["/gestor","/gestor/*"],"hosts":["gateway.sead.pi.gov.br"],"upstream_id":"gestor"},{"id":"legado","uri":"/legado/*","host":"api.sead.pi.gov.br","service_id":7},{"id":"off","uri":"/off","status":0,"upstream_id":"gestor"},{"id":"token","uri":"/token"}]
 @upstreams [{"id":"gestor","nodes":{"10.0.122.91:80":1,"10.0.122.92:8080":1},"scheme":"https"}]
 @services [{"id":7,"upstream":{"nodes":[{"host":"10.0.122.11","port":8180}]}}]
 `
@@ -46,6 +46,31 @@ func TestParseAPISIX(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("locations =\n%v\nwant\n%v", got, want)
 	}
+	n := servers[0].APISIX
+	if len(n.RouteList) != 5 {
+		t.Fatalf("route list = %+v, want the 5 routes", n.RouteList)
+	}
+	byID := apisixRoutesByID(n.RouteList)
+	want2 := APISIXRoute{ID: "2", Name: "gestor", URIs: []string{"/gestor", "/gestor/*"},
+		Hosts: []string{"gateway.sead.pi.gov.br"}, Plugins: []string{"openid-connect", "proxy-rewrite"}, Managed: true,
+		Targets: []string{"https://10.0.122.91:80", "https://10.0.122.92:8080"}}
+	if !reflect.DeepEqual(byID["2"], want2) {
+		t.Errorf("route 2 = %+v, want %+v", byID["2"], want2)
+	}
+	if !byID["off"].Disabled {
+		t.Errorf("route off = %+v, want it disabled", byID["off"])
+	}
+	if r := byID["token"]; len(r.Targets) != 0 {
+		t.Errorf("route token = %+v, want no target", r)
+	}
+}
+
+func apisixRoutesByID(list []APISIXRoute) map[string]APISIXRoute {
+	out := map[string]APISIXRoute{}
+	for _, r := range list {
+		out[r.ID] = r
+	}
+	return out
 }
 
 // A node whose Control API didn't answer is kept, with an error, so the scan
@@ -124,9 +149,18 @@ func TestAPISIXInnerScriptRuns(t *testing.T) {
 			t.Errorf("Lua program lacks %q:\n%s", want, prog)
 		}
 	}
-	// Plugin config can hold secrets: the program must never forward it.
-	if strings.Contains(string(prog), "plugins") {
-		t.Errorf("the Lua program mentions plugins:\n%s", prog)
+	// Plugin config can hold secrets: of v.plugins only its keys leave, of
+	// v.labels only managed-by. Any other read of either table fails here.
+	for _, want := range []string{`keys(v.plugins)`, `v.labels["managed-by"]`} {
+		if !strings.Contains(string(prog), want) {
+			t.Errorf("Lua program lacks %q:\n%s", want, prog)
+		}
+	}
+	if c := strings.Count(string(prog), "v.plugins"); c != 1 {
+		t.Errorf("the Lua program reads v.plugins %d times, want once (inside keys):\n%s", c, prog)
+	}
+	if c := strings.Count(string(prog), "v.labels"); c != 2 {
+		t.Errorf("the Lua program reads v.labels %d times, want 2 (type check, managed-by):\n%s", c, prog)
 	}
 	servers := webServersFrom(webSections(string(out)))
 	if len(servers) != 1 || servers[0].Kind != "apisix" || servers[0].Error != "" || servers[0].APISIX.Version != "3.13.0" {
@@ -142,8 +176,9 @@ func apisixLocations(t *testing.T, file string) (*APISIXNode, map[string][]strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The routes carried a proxy-rewrite plugin setting a header to a canary.
-	for _, leak := range []string{"plugins", "CANARY", "proxy-rewrite", "X-Token"} {
+	// The routes carried plugins whose config holds canaries (a header, a
+	// client secret, a Lua body): their names may leave the VM, their config not.
+	for _, leak := range []string{"CANARY", "client_secret", "regex_uri", "X-Token"} {
 		if strings.Contains(string(raw), leak) {
 			t.Errorf("%s holds %q: plugin config left the VM", file, leak)
 		}
@@ -164,26 +199,45 @@ func apisixLocations(t *testing.T, file string) (*APISIXNode, map[string][]strin
 // testdata/apisix-control-3.13.txt is apisixInnerScript's real output, run
 // with docker exec inside apache/apisix:3.13.0-debian (etcd-backed) set up
 // the way the SEAD gateway's bootstrap does: upstreams named by id with their
-// nodes as a map and the Host rewritten, routes that reference them, and a
-// plugin whose config holds a canary.
+// nodes as a map and the Host rewritten, routes that reference them, labelled
+// managed-by gateway-bootstrap but one, and plugins whose config holds
+// canaries (proxy-rewrite's header, openid-connect's client_secret, a
+// serverless-post-function body).
 func TestParseAPISIXCapture(t *testing.T) {
 	node, got := apisixLocations(t, "testdata/apisix-control-3.13.txt")
-	if node.Version != "3.13.0" || node.Routes != 4 || node.Upstreams != 4 || node.Unlinked != 0 || len(node.Warnings) != 0 {
-		t.Errorf("node = %+v, want 4 routes on 4 upstreams, nothing unlinked", node)
+	if node.Version != "3.13.0" || node.Routes != 5 || node.Upstreams != 4 || node.Unlinked != 0 || len(node.Warnings) != 0 {
+		t.Errorf("node = %+v, want 5 routes on 4 upstreams, nothing unlinked", node)
 	}
 	gw := "gateway.sead.pi.gov.br "
 	want := map[string][]string{
 		// pass_host rewrite: the application's name on the node's port.
-		gw + "/imoveis":   {"http://api-imoveis.sead.pi.gov.br:80"},
-		gw + "/imoveis/*": {"http://api-imoveis.sead.pi.gov.br:80"},
-		gw + "/gestor":    {"http://api-gestor.10.0.122.91.sslip.io:80"},
-		gw + "/gestor/*":  {"http://api-gestor.10.0.122.91.sslip.io:80"},
+		gw + "/imoveis":             {"http://api-imoveis.sead.pi.gov.br:80"},
+		gw + "/imoveis/*":           {"http://api-imoveis.sead.pi.gov.br:80"},
+		gw + "/gestor":              {"http://api-gestor.10.0.122.91.sslip.io:80"},
+		gw + "/gestor/*":            {"http://api-gestor.10.0.122.91.sslip.io:80"},
+		gw + "/gestor/openapi.json": {"http://api-gestor.10.0.122.91.sslip.io:80"},
 		gw + "/realms/apis/protocol/openid-connect/token": {"http://keycloak:8080"},
 		"_ /legado":   {"http://apx-etcd:2379"},
 		"_ /legado/*": {"http://apx-etcd:2379"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("locations =\n%v\nwant\n%v", got, want)
+	}
+	byID := apisixRoutesByID(node.RouteList)
+	for id, w := range map[string]struct {
+		plugins []string
+		managed bool
+	}{
+		"gestor":        {[]string{"openid-connect", "proxy-rewrite", "serverless-post-function"}, true},
+		"gestor-public": {[]string{"proxy-rewrite"}, true},
+		"imoveis":       {[]string{"proxy-rewrite"}, true},
+		"realm-token":   {[]string{}, true},
+		"legado-nome":   {[]string{"proxy-rewrite"}, false},
+	} {
+		r, ok := byID[id]
+		if !ok || !reflect.DeepEqual(r.Plugins, w.plugins) || r.Managed != w.managed {
+			t.Errorf("route %s = %+v, want plugins %q managed %v", id, r, w.plugins, w.managed)
+		}
 	}
 }
 
@@ -197,6 +251,15 @@ func TestParseAPISIXCaptureFallback(t *testing.T) {
 	node, got := apisixLocations(t, "testdata/apisix-control-3.13-fallback.txt")
 	if node.Routes != 4 || node.Upstreams != 2 || node.Unlinked != 2 {
 		t.Errorf("node = %+v, want 4 routes, 2 upstreams fetched by id, 2 routes unlinked", node)
+	}
+	// Taken before routes carried their labels: none reads as managed.
+	if len(node.RouteList) != 4 {
+		t.Errorf("route list = %+v, want the 4 routes", node.RouteList)
+	}
+	for _, r := range node.RouteList {
+		if r.Managed {
+			t.Errorf("route %s is managed, want none in a capture without labels", r.ID)
+		}
 	}
 	wantWarn := []string{"upstreams: HTTP 404", "upstream keycloak: HTTP 404", "upstream legado-nome: HTTP 404"}
 	if !reflect.DeepEqual(node.Warnings, wantWarn) {
