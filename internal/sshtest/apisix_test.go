@@ -52,7 +52,7 @@ func TestParseAPISIX(t *testing.T) {
 	}
 	byID := apisixRoutesByID(n.RouteList)
 	want2 := APISIXRoute{ID: "2", Name: "gestor", URIs: []string{"/gestor", "/gestor/*"},
-		Hosts: []string{"gateway.sead.pi.gov.br"}, Plugins: []string{"openid-connect", "proxy-rewrite"}, Managed: true,
+		Hosts: []string{"gateway.sead.pi.gov.br"}, Plugins: []string{"openid-connect", "proxy-rewrite"}, Managed: true, Mode: APISIXModeToken,
 		Targets: []string{"https://10.0.122.91:80", "https://10.0.122.92:8080"}}
 	if !reflect.DeepEqual(byID["2"], want2) {
 		t.Errorf("route 2 = %+v, want %+v", byID["2"], want2)
@@ -88,7 +88,7 @@ func TestParseAPISIXErrorsAndEmpty(t *testing.T) {
 		}
 	}
 	empty := webServersFrom(webSections("@@apisix\n@prefix /p\n@routes {}\n@upstreams {}\n@services {}\n"))
-	if len(empty) != 1 || empty[0].Error != "" || len(empty[0].Sites) != 0 {
+	if len(empty) != 1 || empty[0].Error != "" || len(empty[0].Sites) != 0 || empty[0].APISIX.RouteList == nil {
 		t.Errorf("empty node = %+v, want it readable with no site", empty)
 	}
 	// Next to APISIX the nginx on PATH is its OpenResty: an [emerg] is no finding.
@@ -156,11 +156,11 @@ func TestAPISIXInnerScriptRuns(t *testing.T) {
 			t.Errorf("Lua program lacks %q:\n%s", want, prog)
 		}
 	}
-	if c := strings.Count(string(prog), "v.plugins"); c != 1 {
-		t.Errorf("the Lua program reads v.plugins %d times, want once (inside keys):\n%s", c, prog)
+	if c := strings.Count(string(prog), "plugins"); c != 1 {
+		t.Errorf("the Lua program mentions plugins %d times, want once (inside keys):\n%s", c, prog)
 	}
-	if c := strings.Count(string(prog), "v.labels"); c != 2 {
-		t.Errorf("the Lua program reads v.labels %d times, want 2 (type check, managed-by):\n%s", c, prog)
+	if c := strings.Count(string(prog), "labels"); c != 2 {
+		t.Errorf("the Lua program mentions labels %d times, want 2 (type check, managed-by):\n%s", c, prog)
 	}
 	servers := webServersFrom(webSections(string(out)))
 	if len(servers) != 1 || servers[0].Kind != "apisix" || servers[0].Error != "" || servers[0].APISIX.Version != "3.13.0" {
@@ -178,7 +178,7 @@ func apisixLocations(t *testing.T, file string) (*APISIXNode, map[string][]strin
 	}
 	// The routes carried plugins whose config holds canaries (a header, a
 	// client secret, a Lua body): their names may leave the VM, their config not.
-	for _, leak := range []string{"CANARY", "client_secret", "regex_uri", "X-Token"} {
+	for _, leak := range []string{"CANARY", "client_secret", "regex_uri", "X-Token", "labels", "gateway-bootstrap"} {
 		if strings.Contains(string(raw), leak) {
 			t.Errorf("%s holds %q: plugin config left the VM", file, leak)
 		}
@@ -224,6 +224,11 @@ func TestParseAPISIXCapture(t *testing.T) {
 		t.Errorf("locations =\n%v\nwant\n%v", got, want)
 	}
 	byID := apisixRoutesByID(node.RouteList)
+	for id, mode := range map[string]string{"gestor": APISIXModeToken, "gestor-public": APISIXModePublic, "realm-token": APISIXModeKeycloak, "imoveis": APISIXModePassthrough, "legado-nome": APISIXModePassthrough} {
+		if byID[id].Mode != mode {
+			t.Errorf("route %s mode = %q, want %q", id, byID[id].Mode, mode)
+		}
+	}
 	for id, w := range map[string]struct {
 		plugins []string
 		managed bool

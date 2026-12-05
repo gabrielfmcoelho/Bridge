@@ -327,6 +327,7 @@ func apisixServer(prefix, nodeErr string, raw map[string]string) WebServer {
 	node.Routes, node.Upstreams = len(routes), len(ups)
 	ws.Sites, node.Unlinked = apisixSites(routes, upstreams, services)
 	node.RouteList = apisixRouteList(routes, upstreams, services)
+	setAPISIXModes(node.RouteList)
 	return ws
 }
 
@@ -379,7 +380,7 @@ func apisixRouteList(routes []apisixRoute, upstreams map[apisixID]*apisixUpstrea
 			Hosts:    append([]string{}, routeHosts(r, svc)...),
 			Plugins:  append([]string{}, r.PluginNames...),
 			Managed:  r.Managed,
-			Disabled: r.Status != nil && *r.Status == 0,
+			Disabled: r.disabled(),
 			Targets:  append([]string{}, up.targets()...),
 		})
 	}
@@ -393,7 +394,7 @@ func apisixRouteList(routes []apisixRoute, upstreams map[apisixID]*apisixUpstrea
 func apisixSites(routes []apisixRoute, upstreams map[apisixID]*apisixUpstream, services map[apisixID]*apisixService) (out []WebSite, unlinked int) {
 	sites := map[string]map[string][]string{}
 	for _, r := range routes {
-		if r.Status != nil && *r.Status == 0 {
+		if r.disabled() {
 			continue
 		}
 		up, svc := resolveUpstream(r, upstreams, services)
@@ -447,3 +448,5 @@ func apisixSites(routes []apisixRoute, upstreams map[apisixID]*apisixUpstream, s
 	}
 	return out, unlinked
 }
+
+func (r apisixRoute) disabled() bool { return r.Status != nil && *r.Status == 0 }
