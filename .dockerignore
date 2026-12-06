@@ -1,0 +1,16 @@
+.git
+**/.env*
+/scripts/local
+**/*.csv
+**/node_modules
+**/.next
+/docs
+/out
+/sshcm
+.claude
+.superpowers
+.harness-worktrees
+*.test
+*.db
+*.sqlite*
+*.sshcmbak

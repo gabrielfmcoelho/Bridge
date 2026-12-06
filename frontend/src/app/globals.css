@@ -60,8 +60,8 @@
      copy of --font-mono, so every title in the app was monospaced and
      Portuguese sentences wrapped that would have fit on one line. */
   --font-display: var(--font-body);
-  --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  --font-body: var(--font-jakarta), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), monospace;
 
   --radius-sm: 6px;
   --radius-md: 10px;
