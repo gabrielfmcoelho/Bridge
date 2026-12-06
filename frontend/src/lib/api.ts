@@ -1087,6 +1087,11 @@ export const gatewayAPI = {
   list: () => api.get<{ gateways: import("./types").Gateway[] }>("/api/gateway").then((r) => r.gateways),
   gaps: () => api.get<import("./types").GatewayGaps>("/api/gateway/gaps"),
   routesForApi: (apiId: number) => api.getList<import("./types").GatewayRoute>(`/api/gateway/routes?api_id=${apiId}`),
+  bypass: () => api.get<{ backends: import("./types").Backend[] }>("/api/gateway/bypass").then((r) => r.backends),
+  bypassTraffic: (range: "24h" | "7d" | "30d") =>
+    api.get<{ available: boolean; reason?: "not_configured" | "error"; backends: import("./types").BackendTraffic[] }>(
+      `/api/gateway/bypass/traffic?range=${range}`,
+    ),
 };
 
 export const sshAPI = {

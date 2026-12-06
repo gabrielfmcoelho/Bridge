@@ -21,12 +21,13 @@ import StatusAlert from "@/components/ui/StatusAlert";
 import { SkeletonTable } from "@/components/ui/Skeleton";
 import GatewayRoutesTable from "./_components/GatewayRoutesTable";
 import GatewayGapsPanel from "./_components/GatewayGapsPanel";
+import GatewayBypassPanel from "./_components/GatewayBypassPanel";
 
-const TABS = ["gaps"] as const;
+const TABS = ["gaps", "bypass"] as const;
 
 /** Atlas › Gateway: the APISIX nodes in the latest scans of the hosts the
- *  caller sees — their routes (Rotas) and where they and the API catalog
- *  disagree (Lacunas). Read-only: the scan is the only source. */
+ *  caller sees — their routes (Rotas), where they and the API catalog
+ *  disagree (Lacunas) and the ways around them (Desvios). Read-only. */
 export default function GatewayPage() {
   const { t } = useLocale();
   const { user } = useAuth();
@@ -53,6 +54,7 @@ export default function GatewayPage() {
           items: [
             { key: "overview", label: t("gateway.routes"), icon: ICON_PATHS.arrowRight },
             { key: "gaps", label: t("gateway.gaps.title"), icon: ICON_PATHS.alertOutline },
+            { key: "bypass", label: t("gateway.bypass.title"), icon: ICON_PATHS.shieldAlert },
           ],
         }}
       >
@@ -62,6 +64,8 @@ export default function GatewayPage() {
           <StatusAlert variant="error">{list.error.message}</StatusAlert>
         ) : tab === "gaps" ? (
           <GatewayGapsPanel gateways={gateways} />
+        ) : tab === "bypass" ? (
+          <GatewayBypassPanel />
         ) : gateways.length === 0 ? (
           <EmptyState icon="key" title={t("gateway.empty")} description={t("gateway.emptyHint")} />
         ) : (
