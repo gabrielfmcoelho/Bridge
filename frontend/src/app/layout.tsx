@@ -5,14 +5,15 @@ import { Providers } from "./providers";
 
 const jakartaSans = localFont({
   src: "./fonts/PlusJakartaSans-latin.woff2",
-  variable: "--font-body",
+  variable: "--font-jakarta",
   weight: "400 700",
   display: "swap",
 });
 
 const jetbrainsMono = localFont({
   src: "./fonts/JetBrainsMono-latin.woff2",
-  variable: "--font-mono",
+  variable: "--font-jetbrains",
+  adjustFontFallback: false,
   weight: "400 700",
   display: "swap",
 });
