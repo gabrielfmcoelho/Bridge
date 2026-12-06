@@ -1,5 +1,7 @@
 .git
-.env*
+**/.env*
+/scripts/local
+**/*.csv
 **/node_modules
 **/.next
 /docs
