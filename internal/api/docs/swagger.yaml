@@ -733,6 +733,13 @@ definitions:
       url:
         type: string
     type: object
+  api.bypassResponse:
+    properties:
+      backends:
+        items:
+          $ref: '#/definitions/service.Backend'
+        type: array
+    type: object
   api.canvasCreateRequest:
     properties:
       entidade_id:
@@ -6085,6 +6092,29 @@ definitions:
       type:
         type: string
     type: object
+  service.Backend:
+    properties:
+      doors:
+        description: flagged first
+        items:
+          $ref: '#/definitions/service.Door'
+        type: array
+      mode:
+        type: string
+      path:
+        type: string
+      reason:
+        description: '"target_not_resolved"'
+        type: string
+      route_id:
+        type: string
+      target_host_id:
+        type: integer
+      target_service_id:
+        type: integer
+      target_service_name:
+        type: string
+    type: object
   service.BackupDefaults:
     properties:
       exclude:
@@ -6281,6 +6311,31 @@ definitions:
       osv_vulns_deferred:
         description: Left for the next run when the time box closed first.
         type: integer
+    type: object
+  service.Door:
+    properties:
+      dns_id:
+        type: integer
+      exposure:
+        description: '"public" | "internal" | "not_probed"'
+        type: string
+      flagged:
+        description: Exposure == "public" && Kind != "origin"
+        type: boolean
+      kind:
+        description: '"dns" | "proxy" | "catalog" | "origin"'
+        type: string
+      name:
+        description: domain, proxy site name or URL host
+        type: string
+      proxy_host_id:
+        type: integer
+      proxy_host_name:
+        type: string
+      proxy_service_name:
+        type: string
+      url:
+        type: string
     type: object
   service.ExternalScanItem:
     properties:
@@ -11570,6 +11625,26 @@ paths:
           schema:
             $ref: '#/definitions/httpx.ErrorResponse'
       summary: API gateways (APISIX) from the latest host scans
+      tags:
+      - gateway
+  /api/gateway/bypass:
+    get:
+      description: 'Needs gateway.view. For each backend service a visible gateway
+        route reaches: DNS names, other proxies'' sites and catalog URLs that reach
+        the same service, with the publicly exposed ones flagged (the ways around
+        the gateway). Only records, hosts and services the caller sees are listed.'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.bypassResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Doors around the gateway
       tags:
       - gateway
   /api/gateway/gaps:

@@ -17,6 +17,7 @@ func (h *gatewayHandlers) registerRoutes(rr routeRegistrar) {
 	rr.perm("gateway.view", "GET /api/gateway", h.handleList)
 	rr.auth("GET /api/gateway/routes", h.handleRoutes)
 	rr.perm("gateway.view", "GET /api/gateway/gaps", h.handleGaps)
+	rr.perm("gateway.view", "GET /api/gateway/bypass", h.handleBypass)
 }
 
 type gatewayResponse struct {
@@ -101,4 +102,31 @@ func (h *gatewayHandlers) handleGaps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonOK(w, service.Gaps(gws, apis))
+}
+
+type bypassResponse struct {
+	Backends []service.Backend `json:"backends"`
+}
+
+// handleBypass lists the other doors to each backend behind a gateway route.
+//
+//	@Summary		Doors around the gateway
+//	@Description	Needs gateway.view. For each backend service a visible gateway route reaches: DNS names, other proxies' sites and catalog URLs that reach the same service, with the publicly exposed ones flagged (the ways around the gateway). Only records, hosts and services the caller sees are listed.
+//	@Tags			gateway
+//	@Produce		json
+//	@Success		200	{object}	bypassResponse
+//	@Failure		403	{object}	httpx.ErrorResponse
+//	@Router			/api/gateway/bypass [get]
+func (h *gatewayHandlers) handleBypass(w http.ResponseWriter, r *http.Request) {
+	gws, apis, err := service.LoadGateways(r.Context(), h.db.SQL)
+	if err != nil {
+		jsonServerError(w, r, "load gateways", err)
+		return
+	}
+	bs, err := service.LoadBypass(r.Context(), h.db.SQL, gws, apis)
+	if err != nil {
+		jsonServerError(w, r, "load bypass doors", err)
+		return
+	}
+	jsonOK(w, bypassResponse{Backends: bs})
 }

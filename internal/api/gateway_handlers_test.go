@@ -109,3 +109,18 @@ func TestGatewayRoutesByAPI(t *testing.T) {
 		}
 	}
 }
+
+func TestGatewayBypassEndpoint(t *testing.T) {
+	get, admin, _, viewer, _ := gatewayFixture(t)
+	if code, _ := get(viewer, "/api/gateway/bypass"); code != http.StatusForbidden {
+		t.Errorf("viewer = %d, want 403", code)
+	}
+	code, obj := get(admin, "/api/gateway/bypass")
+	if bs, ok := obj["backends"].([]any); code != http.StatusOK || !ok || len(bs) != 1 {
+		t.Fatalf("admin = %d %v, want one backend", code, obj)
+	}
+	b := obj["backends"].([]any)[0].(map[string]any)
+	if doors, ok := b["doors"].([]any); !ok || len(doors) != 0 || b["reason"] != "target_not_resolved" {
+		t.Errorf("backend = %v", b)
+	}
+}
