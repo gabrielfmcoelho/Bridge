@@ -5677,6 +5677,111 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/gateway": {
+            "get": {
+                "description": "Needs gateway.view. One entry per APISIX node in a visible host's latest scan, with its routes, the web_routes rows recorded for each and the catalog API each route fronts. Hosts the caller can't see are absent.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "gateway"
+                ],
+                "summary": "API gateways (APISIX) from the latest host scans",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.gatewayResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/gateway/gaps": {
+            "get": {
+                "description": "Needs gateway.view. Visible catalog APIs with no route behind a gateway, routes matching no catalog API, and routes made by hand (not managed by the gateway bootstrap).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "gateway"
+                ],
+                "summary": "Gateway gaps",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GatewayGaps"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/gateway/routes": {
+            "get": {
+                "description": "Any role that can see the API (404 otherwise). The routes of every visible gateway whose matched catalog API is api_id.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "gateway"
+                ],
+                "summary": "Gateway routes of an API",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Catalog API id",
+                        "name": "api_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page (1-based)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (max 200); omitted = all",
+                        "name": "per_page",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.ListEnvelope-service_GatewayRoute"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/gestor/autores": {
             "get": {
                 "produces": [
@@ -22715,6 +22820,20 @@ const docTemplate = `{
                 }
             }
         },
+        "api.ListEnvelope-service_GatewayRoute": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.GatewayRoute"
+                    }
+                },
+                "meta": {
+                    "$ref": "#/definitions/api.Meta"
+                }
+            }
+        },
         "api.ListEnvelope-service_HostListItem": {
             "type": "object",
             "properties": {
@@ -24265,6 +24384,17 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "string"
+                    }
+                }
+            }
+        },
+        "api.gatewayResponse": {
+            "type": "object",
+            "properties": {
+                "gateways": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.Gateway"
                     }
                 }
             }
@@ -31112,6 +31242,20 @@ const docTemplate = `{
                 }
             }
         },
+        "service.APIRef": {
+            "type": "object",
+            "properties": {
+                "base_url": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "service.AlertView": {
             "type": "object",
             "properties": {
@@ -31452,6 +31596,142 @@ const docTemplate = `{
                 },
                 "updated": {
                     "type": "integer"
+                }
+            }
+        },
+        "service.Gateway": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "host_id": {
+                    "type": "integer"
+                },
+                "host_name": {
+                    "type": "string"
+                },
+                "host_slug": {
+                    "type": "string"
+                },
+                "needs_rescan": {
+                    "description": "apisix node readable but RouteList nil",
+                    "type": "boolean"
+                },
+                "routes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.GatewayRoute"
+                    }
+                },
+                "scanned_at": {
+                    "type": "string"
+                },
+                "unlinked": {
+                    "type": "integer"
+                },
+                "version": {
+                    "type": "string"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "service.GatewayGaps": {
+            "type": "object",
+            "properties": {
+                "apis_not_behind": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.APIRef"
+                    }
+                },
+                "hand_made": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.GatewayRoute"
+                    }
+                },
+                "routes_without_api": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.GatewayRoute"
+                    }
+                }
+            }
+        },
+        "service.GatewayRoute": {
+            "type": "object",
+            "properties": {
+                "api_id": {
+                    "type": "integer"
+                },
+                "api_name": {
+                    "type": "string"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "hosts": {
+                    "description": "as written; [] = answers on every host",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "internal": {
+                    "type": "boolean"
+                },
+                "links": {
+                    "description": "the gateway host's web_routes rows for this route",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/store.WebRouteView"
+                    }
+                },
+                "managed": {
+                    "description": "labels[\"managed-by\"] == \"gateway-bootstrap\"",
+                    "type": "boolean"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "path": {
+                    "description": "gatewayPath(URIs)",
+                    "type": "string"
+                },
+                "plugins": {
+                    "description": "sorted names",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "targets": {
+                    "description": "apisixUpstream.targets() of its upstream; [] when none",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "uris": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

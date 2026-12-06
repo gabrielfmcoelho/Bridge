@@ -44,6 +44,7 @@ var domainRules = map[string]string{
 	"/api/entidades":       "inventory",
 	"/api/assets":          "inventory",
 	"/api/vulnerabilities": "inventory",
+	"/api/gateway":         "inventory",
 	"/api/glpi":            "integrations",
 	"/api/glpi-sead":       "integrations",
 	"/api/coolify":         "integrations",

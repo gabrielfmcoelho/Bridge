@@ -323,6 +323,15 @@ definitions:
       meta:
         $ref: '#/definitions/api.Meta'
     type: object
+  api.ListEnvelope-service_GatewayRoute:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/service.GatewayRoute'
+        type: array
+      meta:
+        $ref: '#/definitions/api.Meta'
+    type: object
   api.ListEnvelope-service_HostListItem:
     properties:
       data:
@@ -1361,6 +1370,13 @@ definitions:
       tags:
         items:
           type: string
+        type: array
+    type: object
+  api.gatewayResponse:
+    properties:
+      gateways:
+        items:
+          $ref: '#/definitions/service.Gateway'
         type: array
     type: object
   api.gestorLinkInput:
@@ -6041,6 +6057,15 @@ definitions:
       last_success_at:
         type: string
     type: object
+  service.APIRef:
+    properties:
+      base_url:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+    type: object
   service.AlertView:
     properties:
       description:
@@ -6272,6 +6297,98 @@ definitions:
         type: array
       updated:
         type: integer
+    type: object
+  service.Gateway:
+    properties:
+      address:
+        type: string
+      error:
+        type: string
+      host_id:
+        type: integer
+      host_name:
+        type: string
+      host_slug:
+        type: string
+      needs_rescan:
+        description: apisix node readable but RouteList nil
+        type: boolean
+      routes:
+        items:
+          $ref: '#/definitions/service.GatewayRoute'
+        type: array
+      scanned_at:
+        type: string
+      unlinked:
+        type: integer
+      version:
+        type: string
+      warnings:
+        items:
+          type: string
+        type: array
+    type: object
+  service.GatewayGaps:
+    properties:
+      apis_not_behind:
+        items:
+          $ref: '#/definitions/service.APIRef'
+        type: array
+      hand_made:
+        items:
+          $ref: '#/definitions/service.GatewayRoute'
+        type: array
+      routes_without_api:
+        items:
+          $ref: '#/definitions/service.GatewayRoute'
+        type: array
+    type: object
+  service.GatewayRoute:
+    properties:
+      api_id:
+        type: integer
+      api_name:
+        type: string
+      disabled:
+        type: boolean
+      hosts:
+        description: as written; [] = answers on every host
+        items:
+          type: string
+        type: array
+      id:
+        type: string
+      internal:
+        type: boolean
+      links:
+        description: the gateway host's web_routes rows for this route
+        items:
+          $ref: '#/definitions/store.WebRouteView'
+        type: array
+      managed:
+        description: labels["managed-by"] == "gateway-bootstrap"
+        type: boolean
+      mode:
+        type: string
+      name:
+        type: string
+      path:
+        description: gatewayPath(URIs)
+        type: string
+      plugins:
+        description: sorted names
+        items:
+          type: string
+        type: array
+      targets:
+        description: apisixUpstream.targets() of its upstream; [] when none
+        items:
+          type: string
+        type: array
+      uris:
+        items:
+          type: string
+        type: array
     type: object
   service.HostDetail:
     properties:
@@ -11436,6 +11553,80 @@ paths:
       summary: Bridge's scopes as Keycloak client scopes
       tags:
       - auth
+  /api/gateway:
+    get:
+      description: Needs gateway.view. One entry per APISIX node in a visible host's
+        latest scan, with its routes, the web_routes rows recorded for each and the
+        catalog API each route fronts. Hosts the caller can't see are absent.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.gatewayResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: API gateways (APISIX) from the latest host scans
+      tags:
+      - gateway
+  /api/gateway/gaps:
+    get:
+      description: Needs gateway.view. Visible catalog APIs with no route behind a
+        gateway, routes matching no catalog API, and routes made by hand (not managed
+        by the gateway bootstrap).
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/service.GatewayGaps'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Gateway gaps
+      tags:
+      - gateway
+  /api/gateway/routes:
+    get:
+      description: Any role that can see the API (404 otherwise). The routes of every
+        visible gateway whose matched catalog API is api_id.
+      parameters:
+      - description: Catalog API id
+        in: query
+        name: api_id
+        required: true
+        type: integer
+      - description: Page (1-based)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (max 200); omitted = all
+        in: query
+        name: per_page
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.ListEnvelope-service_GatewayRoute'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Gateway routes of an API
+      tags:
+      - gateway
   /api/gestor/autores:
     get:
       parameters:
