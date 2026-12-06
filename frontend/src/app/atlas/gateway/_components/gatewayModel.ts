@@ -32,3 +32,18 @@ export function routeLinkStatus(r: { links: { status: string }[] }): LinkStatus 
 export function gapsReliable(gws: { error?: string; needs_rescan: boolean }[]): boolean {
   return gws.length > 0 && gws.every((g) => !g.error && !g.needs_rescan);
 }
+
+// A flagged door is a public one: ranks keep them first even if the rule widens.
+const DOOR_RANK: Record<string, number> = { public: 1, not_probed: 2, internal: 3 };
+
+/** Doors around a backend, worst first: flagged, then public, not probed, internal. */
+export function sortDoors<T extends { flagged: boolean; exposure: string }>(doors: T[]): T[] {
+  const rank = (d: T) => (d.flagged ? 0 : DOOR_RANK[d.exposure] ?? 4);
+  return [...doors].sort((a, b) => rank(a) - rank(b));
+}
+
+/** The share of a backend's calls that skipped the gateway; null when it had none. */
+export function directShare(t: { via_gateway: number; direct: number }): number | null {
+  const all = t.via_gateway + t.direct;
+  return all === 0 ? null : t.direct / all;
+}

@@ -123,6 +123,38 @@ func TestGatewayRoutesByAPI(t *testing.T) {
 	}
 }
 
+func TestGatewayBypassEndpoint(t *testing.T) {
+	get, admin, _, viewer, _ := gatewayFixture(t, false)
+	if code, _ := get(viewer, "/api/gateway/bypass"); code != http.StatusForbidden {
+		t.Errorf("viewer = %d, want 403", code)
+	}
+	code, obj := get(admin, "/api/gateway/bypass")
+	if bs, ok := obj["backends"].([]any); code != http.StatusOK || !ok || len(bs) != 1 {
+		t.Fatalf("admin = %d %v, want one backend", code, obj)
+	}
+	b := obj["backends"].([]any)[0].(map[string]any)
+	if doors, ok := b["doors"].([]any); !ok || len(doors) != 0 || b["reason"] != "target_not_resolved" {
+		t.Errorf("backend = %v", b)
+	}
+}
+
+func TestGatewayTrafficUnavailable(t *testing.T) {
+	get, admin, _, viewer, _ := gatewayFixture(t, false)
+	if code, _ := get(viewer, "/api/gateway/bypass/traffic"); code != http.StatusForbidden {
+		t.Errorf("viewer = %d, want 403", code)
+	}
+	code, obj := get(admin, "/api/gateway/bypass/traffic")
+	if code != http.StatusOK || obj["available"] != false || obj["reason"] != "not_configured" || obj["backends"] == nil {
+		t.Errorf("disabled = %d %v", code, obj)
+	}
+	if code, obj := get(admin, "/api/gateway/bypass"); code != http.StatusOK || len(obj["backends"].([]any)) != 1 {
+		t.Errorf("bypass = %d %v", code, obj)
+	}
+	if code, _ := get(admin, "/api/gateway/bypass/traffic?range=3d"); code != http.StatusBadRequest {
+		t.Errorf("bad range = %d, want 400", code)
+	}
+}
+
 // A caller who sees the API but not the gateway host gets no route, not a 404.
 func TestGatewayRoutesHiddenGateway(t *testing.T) {
 	get, _, _, viewer, id := gatewayFixture(t, true)

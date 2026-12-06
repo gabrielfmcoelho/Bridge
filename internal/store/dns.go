@@ -494,3 +494,15 @@ func scanInt64s(rows *sql.Rows) ([]int64, error) {
 	}
 	return ids, rows.Err()
 }
+
+// GetByDomain returns the live record the caller can see for a domain
+// (case-insensitive), or (nil, nil).
+func (r *DNSRepo) GetByDomain(ctx context.Context, domain string) (*models.DNSRecord, error) {
+	vis, vargs := VisibleExpr(ctx, AssetDNS, "dns_records.id")
+	d := &models.DNSRecord{}
+	err := scanDNS(r.db.QueryRowContext(ctx, `SELECT `+dnsCols+` FROM dns_records WHERE lower(domain) = lower(?) AND `+dnsLive+` AND `+vis+` ORDER BY id LIMIT 1`, append([]any{domain}, vargs...)...), d)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return d, err
+}

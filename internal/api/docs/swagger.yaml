@@ -733,6 +733,13 @@ definitions:
       url:
         type: string
     type: object
+  api.bypassResponse:
+    properties:
+      backends:
+        items:
+          $ref: '#/definitions/service.Backend'
+        type: array
+    type: object
   api.canvasCreateRequest:
     properties:
       entidade_id:
@@ -3380,6 +3387,18 @@ definitions:
       updated_at:
         type: string
       url:
+        type: string
+    type: object
+  api.trafficResponse:
+    properties:
+      available:
+        type: boolean
+      backends:
+        items:
+          $ref: '#/definitions/service.BackendTraffic'
+        type: array
+      reason:
+        description: '"not_configured" | "error"'
         type: string
     type: object
   api.updateBundleDetailsRequest:
@@ -6085,6 +6104,57 @@ definitions:
       type:
         type: string
     type: object
+  service.Backend:
+    properties:
+      doors:
+        description: flagged first
+        items:
+          $ref: '#/definitions/service.Door'
+        type: array
+      mode:
+        type: string
+      path:
+        type: string
+      reason:
+        description: '"target_not_resolved"'
+        type: string
+      route_id:
+        type: string
+      target_host_id:
+        type: integer
+      target_service_id:
+        type: integer
+      target_service_name:
+        type: string
+    type: object
+  service.BackendTraffic:
+    properties:
+      callers:
+        description: direct only, by count desc
+        items:
+          $ref: '#/definitions/service.Caller'
+        type: array
+      direct:
+        type: integer
+      domains:
+        items:
+          type: string
+        type: array
+      observed:
+        description: its host runs Traefik (visible to the caller) and it has domains
+        type: boolean
+      path:
+        type: string
+      route_id:
+        type: string
+      target_service_id:
+        type: integer
+      truncated:
+        description: 'SigNoz answered its row limit: the counts are lower bounds'
+        type: boolean
+      via_gateway:
+        type: integer
+    type: object
   service.BackupDefaults:
     properties:
       exclude:
@@ -6110,6 +6180,25 @@ definitions:
           type: string
         type: array
       include:
+        items:
+          type: string
+        type: array
+    type: object
+  service.Caller:
+    properties:
+      addr:
+        type: string
+      count:
+        type: integer
+      host_id:
+        type: integer
+      host_name:
+        type: string
+      host_slug:
+        type: string
+      last_seen:
+        type: string
+      paths:
         items:
           type: string
         type: array
@@ -6281,6 +6370,31 @@ definitions:
       osv_vulns_deferred:
         description: Left for the next run when the time box closed first.
         type: integer
+    type: object
+  service.Door:
+    properties:
+      dns_id:
+        type: integer
+      exposure:
+        description: '"public" | "internal" | "not_probed"'
+        type: string
+      flagged:
+        description: Exposure == "public", whatever the kind
+        type: boolean
+      kind:
+        description: '"dns" | "proxy" | "catalog" | "origin"'
+        type: string
+      name:
+        description: domain, proxy site name or URL host
+        type: string
+      proxy_host_id:
+        type: integer
+      proxy_host_name:
+        type: string
+      proxy_service_name:
+        type: string
+      url:
+        type: string
     type: object
   service.ExternalScanItem:
     properties:
@@ -11570,6 +11684,62 @@ paths:
           schema:
             $ref: '#/definitions/httpx.ErrorResponse'
       summary: API gateways (APISIX) from the latest host scans
+      tags:
+      - gateway
+  /api/gateway/bypass:
+    get:
+      description: 'Needs gateway.view. For each backend service a visible gateway
+        route reaches: DNS names, other proxies'' sites and catalog URLs that reach
+        the same service, with the publicly exposed ones flagged (the ways around
+        the gateway). Only records, hosts and services the caller sees are listed.'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.bypassResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Doors around the gateway
+      tags:
+      - gateway
+  /api/gateway/bypass/traffic:
+    get:
+      description: 'Needs gateway.view. Per backend service: requests that came through
+        a gateway and requests that came from anywhere else, with the direct callers
+        (resolved to the one visible host with that address). Always 200 for a valid
+        range; {available:false, reason} when SigNoz is not configured ("not_configured")
+        or a query failed ("error").'
+      parameters:
+      - default: 24h
+        description: Window
+        enum:
+        - 1h
+        - 24h
+        - 7d
+        - 30d
+        in: query
+        name: range
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.trafficResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Observed direct traffic to gateway backends
       tags:
       - gateway
   /api/gateway/gaps:
