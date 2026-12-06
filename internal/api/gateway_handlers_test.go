@@ -124,3 +124,20 @@ func TestGatewayBypassEndpoint(t *testing.T) {
 		t.Errorf("backend = %v", b)
 	}
 }
+
+func TestGatewayTrafficUnavailable(t *testing.T) {
+	get, admin, _, viewer, _ := gatewayFixture(t)
+	if code, _ := get(viewer, "/api/gateway/bypass/traffic"); code != http.StatusForbidden {
+		t.Errorf("viewer = %d, want 403", code)
+	}
+	code, obj := get(admin, "/api/gateway/bypass/traffic")
+	if code != http.StatusOK || obj["available"] != false || obj["reason"] != "not_configured" {
+		t.Errorf("disabled = %d %v", code, obj)
+	}
+	if code, obj := get(admin, "/api/gateway/bypass"); code != http.StatusOK || len(obj["backends"].([]any)) != 1 {
+		t.Errorf("bypass = %d %v", code, obj)
+	}
+	if code, _ := get(admin, "/api/gateway/bypass/traffic?range=3d"); code != http.StatusBadRequest {
+		t.Errorf("bad range = %d, want 400", code)
+	}
+}

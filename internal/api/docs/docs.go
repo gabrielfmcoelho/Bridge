@@ -5729,6 +5729,53 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/gateway/bypass/traffic": {
+            "get": {
+                "description": "Needs gateway.view. Per backend service: requests that came through a gateway and requests that came from anywhere else, with the direct callers (resolved to the one visible host with that address). Always 200 for a valid range; {available:false, reason} when SigNoz is not configured (\"not_configured\") or a query failed (\"error\").",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "gateway"
+                ],
+                "summary": "Observed direct traffic to gateway backends",
+                "parameters": [
+                    {
+                        "enum": [
+                            "1h",
+                            "24h",
+                            "7d",
+                            "30d"
+                        ],
+                        "type": "string",
+                        "default": "24h",
+                        "description": "Window",
+                        "name": "range",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.trafficResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/gateway/gaps": {
             "get": {
                 "description": "Needs gateway.view. Visible catalog APIs with no route behind a gateway, routes matching no catalog API, and routes made by hand (not managed by the gateway bootstrap).",
@@ -27382,6 +27429,24 @@ const docTemplate = `{
                 }
             }
         },
+        "api.trafficResponse": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean"
+                },
+                "backends": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.BackendTraffic"
+                    }
+                },
+                "reason": {
+                    "description": "\"not_configured\" | \"error\"",
+                    "type": "string"
+                }
+            }
+        },
         "api.updateBundleDetailsRequest": {
             "type": "object",
             "properties": {
@@ -31356,6 +31421,43 @@ const docTemplate = `{
                 }
             }
         },
+        "service.BackendTraffic": {
+            "type": "object",
+            "properties": {
+                "callers": {
+                    "description": "direct only, by count desc",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.Caller"
+                    }
+                },
+                "direct": {
+                    "type": "integer"
+                },
+                "domains": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "observed": {
+                    "description": "its host runs Traefik (visible to the caller) and it has domains",
+                    "type": "boolean"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "route_id": {
+                    "type": "string"
+                },
+                "target_service_id": {
+                    "type": "integer"
+                },
+                "via_gateway": {
+                    "type": "integer"
+                }
+            }
+        },
         "service.BackupDefaults": {
             "type": "object",
             "properties": {
@@ -31390,6 +31492,35 @@ const docTemplate = `{
                     }
                 },
                 "include": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "service.Caller": {
+            "type": "object",
+            "properties": {
+                "addr": {
+                    "type": "string"
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "host_id": {
+                    "type": "integer"
+                },
+                "host_name": {
+                    "type": "string"
+                },
+                "host_slug": {
+                    "type": "string"
+                },
+                "last_seen": {
+                    "type": "string"
+                },
+                "paths": {
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -31656,7 +31787,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "flagged": {
-                    "description": "Exposure == \"public\" \u0026\u0026 Kind != \"origin\"",
+                    "description": "Exposure == \"public\", whatever the kind",
                     "type": "boolean"
                 },
                 "kind": {

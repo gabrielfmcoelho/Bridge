@@ -3389,6 +3389,18 @@ definitions:
       url:
         type: string
     type: object
+  api.trafficResponse:
+    properties:
+      available:
+        type: boolean
+      backends:
+        items:
+          $ref: '#/definitions/service.BackendTraffic'
+        type: array
+      reason:
+        description: '"not_configured" | "error"'
+        type: string
+    type: object
   api.updateBundleDetailsRequest:
     properties:
       description:
@@ -6115,6 +6127,31 @@ definitions:
       target_service_name:
         type: string
     type: object
+  service.BackendTraffic:
+    properties:
+      callers:
+        description: direct only, by count desc
+        items:
+          $ref: '#/definitions/service.Caller'
+        type: array
+      direct:
+        type: integer
+      domains:
+        items:
+          type: string
+        type: array
+      observed:
+        description: its host runs Traefik (visible to the caller) and it has domains
+        type: boolean
+      path:
+        type: string
+      route_id:
+        type: string
+      target_service_id:
+        type: integer
+      via_gateway:
+        type: integer
+    type: object
   service.BackupDefaults:
     properties:
       exclude:
@@ -6140,6 +6177,25 @@ definitions:
           type: string
         type: array
       include:
+        items:
+          type: string
+        type: array
+    type: object
+  service.Caller:
+    properties:
+      addr:
+        type: string
+      count:
+        type: integer
+      host_id:
+        type: integer
+      host_name:
+        type: string
+      host_slug:
+        type: string
+      last_seen:
+        type: string
+      paths:
         items:
           type: string
         type: array
@@ -6320,7 +6376,7 @@ definitions:
         description: '"public" | "internal" | "not_probed"'
         type: string
       flagged:
-        description: Exposure == "public" && Kind != "origin"
+        description: Exposure == "public", whatever the kind
         type: boolean
       kind:
         description: '"dns" | "proxy" | "catalog" | "origin"'
@@ -11645,6 +11701,42 @@ paths:
           schema:
             $ref: '#/definitions/httpx.ErrorResponse'
       summary: Doors around the gateway
+      tags:
+      - gateway
+  /api/gateway/bypass/traffic:
+    get:
+      description: 'Needs gateway.view. Per backend service: requests that came through
+        a gateway and requests that came from anywhere else, with the direct callers
+        (resolved to the one visible host with that address). Always 200 for a valid
+        range; {available:false, reason} when SigNoz is not configured ("not_configured")
+        or a query failed ("error").'
+      parameters:
+      - default: 24h
+        description: Window
+        enum:
+        - 1h
+        - 24h
+        - 7d
+        - 30d
+        in: query
+        name: range
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.trafficResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpx.ErrorResponse'
+      summary: Observed direct traffic to gateway backends
       tags:
       - gateway
   /api/gateway/gaps:

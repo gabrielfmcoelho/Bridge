@@ -1,10 +1,12 @@
 package api
 
 import (
+	"log"
 	"net/http"
 	"strconv"
 
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/database"
+	"github.com/gabrielfmcoelho/ssh-config-manager/internal/integrations/signoz"
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/service"
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/store"
 )
@@ -18,6 +20,7 @@ func (h *gatewayHandlers) registerRoutes(rr routeRegistrar) {
 	rr.auth("GET /api/gateway/routes", h.handleRoutes)
 	rr.perm("gateway.view", "GET /api/gateway/gaps", h.handleGaps)
 	rr.perm("gateway.view", "GET /api/gateway/bypass", h.handleBypass)
+	rr.perm("gateway.view", "GET /api/gateway/bypass/traffic", h.handleBypassTraffic)
 }
 
 type gatewayResponse struct {
@@ -129,4 +132,55 @@ func (h *gatewayHandlers) handleBypass(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonOK(w, bypassResponse{Backends: bs})
+}
+
+type trafficResponse struct {
+	Available bool                     `json:"available"`
+	Reason    string                   `json:"reason,omitempty"` // "not_configured" | "error"
+	Backends  []service.BackendTraffic `json:"backends"`
+}
+
+// handleBypassTraffic counts, per gateway backend, who called it through the
+// gateway and who called it directly, from Traefik spans in SigNoz.
+//
+//	@Summary		Observed direct traffic to gateway backends
+//	@Description	Needs gateway.view. Per backend service: requests that came through a gateway and requests that came from anywhere else, with the direct callers (resolved to the one visible host with that address). Always 200 for a valid range; {available:false, reason} when SigNoz is not configured ("not_configured") or a query failed ("error").
+//	@Tags			gateway
+//	@Produce		json
+//	@Param			range	query		string	false	"Window"	Enums(1h, 24h, 7d, 30d)	default(24h)
+//	@Success		200		{object}	trafficResponse
+//	@Failure		400		{object}	httpx.ErrorResponse
+//	@Failure		403		{object}	httpx.ErrorResponse
+//	@Router			/api/gateway/bypass/traffic [get]
+func (h *gatewayHandlers) handleBypassTraffic(w http.ResponseWriter, r *http.Request) {
+	rng := r.URL.Query().Get("range")
+	if rng == "" {
+		rng = "24h"
+	}
+	if _, ok := signoz.Ranges[rng]; !ok {
+		jsonError(w, http.StatusBadRequest, "invalid range")
+		return
+	}
+	cfg, err := signoz.LoadSettings(h.db.SQL, h.db.Encryptor)
+	if err != nil {
+		jsonServerError(w, r, "load signoz settings", err)
+		return
+	}
+	sig := signoz.NewServiceClient(cfg)
+	if sig == nil {
+		jsonOK(w, trafficResponse{Reason: "not_configured", Backends: []service.BackendTraffic{}})
+		return
+	}
+	gws, _, err := service.LoadGateways(r.Context(), h.db.SQL)
+	if err != nil {
+		jsonServerError(w, r, "load gateways", err)
+		return
+	}
+	bs, err := service.LoadTraffic(r.Context(), h.db.SQL, sig, gws, rng)
+	if err != nil {
+		log.Printf("[api] gateway traffic: %v", err) // the text may name ClickHouse: never returned
+		jsonOK(w, trafficResponse{Reason: "error", Backends: []service.BackendTraffic{}})
+		return
+	}
+	jsonOK(w, trafficResponse{Available: true, Backends: bs})
 }

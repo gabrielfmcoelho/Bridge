@@ -429,6 +429,45 @@ func (c *Client) Spans(ctx context.Context, f Filter, rng string, limit int) ([]
 	return out, nil
 }
 
+// Peer is who sent the Traefik spans of some domains: the direct peer
+// (client.address) and the visitor behind it.
+type Peer struct {
+	Peer     string    `json:"peer"`   // client.address: the direct peer
+	Caller   string    `json:"caller"` // first X-Forwarded-For IP, else the peer (attrVisitorIP)
+	Count    int64     `json:"count"`
+	LastSeen time.Time `json:"last_seen"`
+	Paths    []string  `json:"paths"` // topK(3) of url.path
+}
+
+// Peers groups the Traefik server spans of domains by direct peer and caller,
+// busiest first, at most 100.
+func (c *Client) Peers(ctx context.Context, domains []string, rng string) ([]Peer, error) {
+	s, err := c.scope(Filter{Domains: domains}, rng)
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		MS int64 `json:"ms"`
+		Peer
+	}
+	q := fmt.Sprintf(`SELECT attributes_string['client.address'] AS peer, %s AS caller, count() AS count,
+		toUnixTimestamp64Milli(max(timestamp)) AS ms, topK(3)(%s) AS paths
+		FROM %s WHERE %s GROUP BY peer, caller ORDER BY count DESC LIMIT 100`,
+		attrVisitorIP, attrTraefikPath, spansTable, s.where)
+	if err := c.query(ctx, q, s.params, &rows); err != nil {
+		return nil, err
+	}
+	out := make([]Peer, len(rows))
+	for i, r := range rows {
+		out[i] = r.Peer
+		out[i].LastSeen = time.UnixMilli(r.MS).UTC()
+		if out[i].Paths == nil {
+			out[i].Paths = []string{}
+		}
+	}
+	return out, nil
+}
+
 // TraceMatches says whether trace traceID holds a span of f's asset within
 // the last 30 days — what lets an asset's viewer open that trace.
 func (c *Client) TraceMatches(ctx context.Context, f Filter, traceID string) (bool, error) {

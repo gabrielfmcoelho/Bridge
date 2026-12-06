@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -10,6 +9,7 @@ import (
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/auth"
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/database"
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/integrations/signoz"
+	"github.com/gabrielfmcoelho/ssh-config-manager/internal/service"
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/store"
 )
 
@@ -134,7 +134,7 @@ func (h *telemetryHandlers) asset(w http.ResponseWriter, r *http.Request) (*tele
 			jsonError(w, http.StatusNotFound, "service not found")
 			return nil, false
 		}
-		domains, err := h.serviceDomains(ctx, svc.ID, svc.ExternalURL)
+		domains, err := service.ServiceDomains(ctx, h.db.SQL, svc.ID, svc.ExternalURL)
 		if err != nil {
 			jsonServerError(w, r, "service domains", err)
 			return nil, false
@@ -158,7 +158,7 @@ func (h *telemetryHandlers) asset(w http.ResponseWriter, r *http.Request) (*tele
 		// Traefik) stays out: it would outnumber the apps it measures.
 		seen := map[string]bool{}
 		add := func(d string) {
-			if d = cleanDomain(d); d != "" && !seen[d] && !isCollectorDomain(d) {
+			if d = service.CleanDomain(d); d != "" && !seen[d] && !isCollectorDomain(d) {
 				seen[d] = true
 				a.filter.Domains = append(a.filter.Domains, d)
 			}
@@ -177,7 +177,7 @@ func (h *telemetryHandlers) asset(w http.ResponseWriter, r *http.Request) (*tele
 			return nil, false
 		}
 		for _, sv := range svcs {
-			ds, err := h.serviceDomains(ctx, sv.ID, sv.ExternalURL)
+			ds, err := service.ServiceDomains(ctx, h.db.SQL, sv.ID, sv.ExternalURL)
 			if err != nil {
 				jsonServerError(w, r, "service domains", err)
 				return nil, false
@@ -468,57 +468,11 @@ func (h *telemetryHandlers) handleStatus(w http.ResponseWriter, r *http.Request)
 	jsonOK(w, map[string]bool{"enabled": signoz.NewServiceClient(s) != nil})
 }
 
-// serviceDomains is the domains a service answers on, lower-case: its linked
-// DNS records and its external URL's host. Traefik spans are matched on them.
-func (h *telemetryHandlers) serviceDomains(ctx context.Context, serviceID int64, externalURL string) ([]string, error) {
-	ids, err := store.NewServiceRepo(h.db.SQL).DNSIDs(ctx, serviceID)
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	seen := map[string]bool{}
-	add := func(d string) {
-		if d = cleanDomain(d); d != "" && !seen[d] {
-			seen[d] = true
-			out = append(out, d)
-		}
-	}
-	dns := store.NewDNSRepo(h.db.SQL)
-	for _, id := range ids {
-		rec, err := dns.Get(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		if rec != nil {
-			add(rec.Domain)
-		}
-	}
-	if u, err := url.Parse(externalURL); err == nil {
-		add(u.Hostname())
-	}
-	return out, nil
-}
-
 // isCollectorDomain spots the OpenTelemetry collector's domains (SigNoz's
 // otel-collector container name or its otelcollectorhttp… URL).
 // ponytail: name pattern; a per-domain "not app traffic" flag if more appear.
 func isCollectorDomain(d string) bool {
 	return strings.HasPrefix(d, "otel-collector") || strings.HasPrefix(d, "otelcollector")
-}
-
-// cleanDomain lower-cases a domain and drops scheme, port and path; "" when
-// it can't be one (or would break the comma-joined parameter).
-func cleanDomain(d string) string {
-	d = strings.ToLower(strings.TrimSpace(d))
-	if i := strings.Index(d, "://"); i >= 0 {
-		d = d[i+3:]
-	}
-	d, _, _ = strings.Cut(d, "/")
-	d, _, _ = strings.Cut(d, ":")
-	if d == "" || strings.ContainsAny(d, ", ") {
-		return ""
-	}
-	return d
 }
 
 // gatewayPath is the path of an API's base URL ("/datalakehouse/servidores"),
