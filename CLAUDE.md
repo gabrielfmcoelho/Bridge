@@ -28,7 +28,7 @@ and contacts. Access is scoped by a hierarchical org-unit tree called
 | Frontend i18n check | `cd frontend && node scripts/i18n-check.mjs` — every literal `t("…")` key exists in both catalogues, en/pt-BR parity, probable untranslated values |
 | Frontend build | `cd frontend && npm run build` |
 | Frontend dev | `cd frontend && npm run dev` |
-| Frontend dev, no Go backend | `cd frontend && npm run dev:mock` — sets `NEXT_PUBLIC_USE_MOCK_API=1`, which repoints `API_BASE` at the in-app mock (`src/app/mock/api/[...path]/route.ts` + `src/mocks/`). **Required for `/catalog` and `/requests`**: those routes have no Go backend yet, so plain `npm run dev` proxies them to Go and gets 404. `POST /mock/api/__user {role, entidade_slug}` switches persona, `POST /mock/api/__reset` re-seeds, `POST /mock/api/__signoz {enabled}` turns the mock SigNoz off or on (not reset by `__reset`). |
+| Frontend dev, no Go backend | `cd frontend && npm run dev:mock` — sets `NEXT_PUBLIC_USE_MOCK_API=1`, which repoints `API_BASE` at the in-app mock (`src/app/mock/api/[...path]/route.ts` + `src/mocks/`). **Required for `/catalog` and `/requests`**: those routes have no Go backend yet, so plain `npm run dev` proxies them to Go and gets 404. `POST /mock/api/__user {role, entidade_slug}` switches persona, `POST /mock/api/__reset` re-seeds, `POST /mock/api/__signoz {enabled}` turns the mock SigNoz off or on, `POST /mock/api/__gateway {state: "ok"|"needs_rescan"|"error"}` puts the mock gateway's route reading in that state (default `ok`; neither is reset by `__reset`). |
 | Frontend unit tests | No runner is installed. Run each `*.test.ts` file individually with Node's built-in runner (Node 24 strips TS natively), e.g. `node --test src/lib/entidades.test.ts`. Files: `src/lib/{entidades,requests,aiDraft,offeringSchema,releases,shareBundles,markdown,breadcrumbs,constants,vulns,sshCustomOps,webDns,backupPreview,scanSections}.test.ts`, `src/mocks/scope.test.ts`, `src/app/{hosts,dns,services}/_components/{host,dns,service}Insights.test.ts`, `src/app/atlas/{apis,databases}/_components/{api,database}Insights.test.ts`, `src/app/atlas/gateway/_components/gatewayModel.test.ts`, `src/app/_home/homeModel.test.ts`, `src/components/ai/chatModel.test.ts` (insight modules stay runtime-import free so Node can run them) |
 
 ## Architecture
@@ -736,7 +736,7 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   records linked to the service (`origin` when the domain is a host of one of
   the route's targets, else `dns`), other proxies' `web_routes` rows reaching
   the same service on its host (`proxy`; a gateway host's rows are the gateway
-  itself), and the route's API's base and listed URLs (`catalog`). A name any
+  itself, and the backend host's own row for an `origin` name is that origin), and the route's API's base and listed URLs (`catalog`). A name any
   gateway serves (every route host of every gateway, raw and through
   `LinkableName`) is never a door. `doorExposure`: an `.sslip.io` name or a
   private / loopback / link-local IP → `internal`; no record or never observed
@@ -758,9 +758,11 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   without it "no traffic" and "not traced" look alike (legacy APIs). A caller
   is resolved to the one live host whose `hostname` is its address, blanked
   unless the viewer sees it. SigNoz off → `{available: false, reason:
-  "not_configured"}`, a failed query → `reason: "error"` (logged, never
-  returned); `/bypass` never touches SigNoz, so the doors always render
-  (`GatewayBypassPanel` scopes the alert to its traffic panel).
+  "not_configured"}`, a failed query (or the set of them past 30 s) → `reason: "error"`
+  (logged, never returned); `/bypass` never touches SigNoz, so the doors always
+  render (`GatewayBypassPanel` scopes the alert to its traffic panel). Both
+  lists start from the routes: unread routes (`!gapsReliable`) put a warning
+  above both cards, as on Lacunas.
 - List endpoints return `{data, meta:{page,per_page,total}}`
   (`internal/api/list.go`), unwrapped client-side by `getList` /
   `getListPaginated` in `frontend/src/lib/api.ts`.

@@ -65,7 +65,7 @@ export default function GatewayPage() {
         ) : tab === "gaps" ? (
           <GatewayGapsPanel gateways={gateways} />
         ) : tab === "bypass" ? (
-          <GatewayBypassPanel />
+          <GatewayBypassPanel gateways={gateways} />
         ) : gateways.length === 0 ? (
           <EmptyState icon="key" title={t("gateway.empty")} description={t("gateway.emptyHint")} />
         ) : (

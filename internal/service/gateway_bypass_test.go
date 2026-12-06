@@ -84,7 +84,7 @@ func TestLoadBypass(t *testing.T) {
 		}
 		return r.ID
 	}
-	mkDNS("api-gestor.10.0.122.91.sslip.io", "-", true)
+	sslipID := mkDNS("api-gestor.10.0.122.91.sslip.io", "-", true)
 	mkDNS("gestor.sead.pi.gov.br", "200.23.153.234", true)
 	mkDNS("gateway.sead.pi.gov.br", "200.23.153.234", true)
 	legadoID := mkDNS("legado.sead.pi.gov.br", "200.23.153.235", false)
@@ -109,7 +109,9 @@ func TestLoadBypass(t *testing.T) {
 		{gw.ID, []store.WebRoute{{ProxyHostID: gw.ID, ServerName: "gateway.sead.pi.gov.br", Path: "/gestor", Target: "10.0.122.91:80", TargetAddr: "10.0.122.91", TargetPort: 80, TargetHostID: h.ID, TargetServiceID: svc.ID}, toS2}},
 		{legacy.ID, []store.WebRoute{reach(legacy.ID, 0, "legado.sead.pi.gov.br", legadoID, "10.0.122.91:80"),
 			reach(legacy.ID, 0, "semid.sead.pi.gov.br", 0, "10.0.122.91:80")}},
-		{h.ID, []store.WebRoute{reach(h.ID, 0, "api-gestor.10.0.122.91.sslip.io", 0, "svc:80")}},
+		// H's own Traefik: its origin name folds into the origin door, another site stays a proxy door.
+		{h.ID, []store.WebRoute{reach(h.ID, 0, "api-gestor.10.0.122.91.sslip.io", 0, "svc:80"),
+			reach(h.ID, 0, "admin.10.0.122.91.sslip.io", 0, "svc:80")}},
 	} {
 		if err := wr.ReplaceForHost(ctx, c.host, nil, c.rs); err != nil {
 			t.Fatal(err)
@@ -153,7 +155,7 @@ func TestLoadBypass(t *testing.T) {
 		{key{"origin", "api-gestor.10.0.122.91.sslip.io"}, "internal", false},
 		{key{"dns", "gestor.sead.pi.gov.br"}, "public", true},
 		{key{"proxy", "legado.sead.pi.gov.br"}, "public", true},
-		{key{"proxy", "api-gestor.10.0.122.91.sslip.io"}, "internal", false},
+		{key{"proxy", "admin.10.0.122.91.sslip.io"}, "internal", false},
 		{key{"proxy", "semid.sead.pi.gov.br"}, "public", true},
 		{key{"catalog", "catalogo.sead.pi.gov.br"}, "public", true},
 	} {
@@ -163,7 +165,10 @@ func TestLoadBypass(t *testing.T) {
 		}
 	}
 	if _, ok := got[key{"dns", "gateway.sead.pi.gov.br"}]; ok || len(b.Doors) != 6 {
-		t.Errorf("doors = %+v, want 4 and none for the gateway's own name", b.Doors)
+		t.Errorf("doors = %+v, want 6 and none for the gateway's own name", b.Doors)
+	}
+	if _, ok := got[key{"proxy", "api-gestor.10.0.122.91.sslip.io"}]; ok {
+		t.Errorf("the origin name on H's own Traefik is listed twice: %+v", b.Doors)
 	}
 	if p := got[key{"proxy", "legado.sead.pi.gov.br"}]; p.ProxyHostID != legacy.ID || p.DNSID != legadoID {
 		t.Errorf("proxy door = %+v", p)
@@ -177,4 +182,47 @@ func TestLoadBypass(t *testing.T) {
 	if o := bs[1]; o.RouteID != "2" || o.Reason != "target_not_resolved" || o.Doors == nil || len(o.Doors) != 0 {
 		t.Errorf("backend 1 = %+v", o)
 	}
+
+	t.Run("scoped caller", func(t *testing.T) {
+		// Sees the gateway, the backend host, its service, the API and the sslip
+		// record; not the legacy proxy host, the public records or the second service.
+		var e int64
+		if err := d.SQL.QueryRow(`INSERT INTO entidades (name, slug) VALUES ('E', 'e') RETURNING id`).Scan(&e); err != nil {
+			t.Fatal(err)
+		}
+		grants := store.NewAssetEntidadeRepo(d.SQL)
+		for _, g := range []struct {
+			typ store.AssetType
+			id  int64
+		}{{store.AssetHost, gw.ID}, {store.AssetHost, h.ID}, {store.AssetService, svc.ID}, {store.AssetAPICatalog, api.ID}, {store.AssetDNS, sslipID}} {
+			if err := grants.Replace(ctx, d.SQL, g.typ, g.id, models.AssetGrants{CreatorEntidadeID: &e}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		scoped := store.WithScope(context.Background(), store.Scope{EntidadeIDs: []int64{e}, PrimaryEntidadeID: e})
+		gws, apis, err := LoadGateways(scoped, d.SQL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bs, err := LoadBypass(scoped, d.SQL, gws, apis)
+		if err != nil || len(bs) != 3 {
+			t.Fatalf("backends = %+v err = %v", bs, err)
+		}
+		got := map[key]Door{}
+		for _, dr := range bs[0].Doors {
+			got[key{dr.Kind, dr.Name}] = dr
+		}
+		// The legacy proxy's doors and the hidden records' are absent.
+		if len(got) != 3 || got[key{"origin", "api-gestor.10.0.122.91.sslip.io"}].Exposure != "internal" ||
+			got[key{"proxy", "admin.10.0.122.91.sslip.io"}].Exposure != "internal" {
+			t.Errorf("doors = %+v, want origin, H's other site and the catalog URL", bs[0].Doors)
+		}
+		// A catalog URL on a hidden record is judged by its name alone.
+		if c, ok := got[key{"catalog", "catalogo.sead.pi.gov.br"}]; !ok || c.Exposure != "not_probed" || c.DNSID != 0 {
+			t.Errorf("catalog door = %+v (found %v), want not_probed with no dns_id", c, ok)
+		}
+		if p := bs[2]; p.RouteID != "3" || p.TargetServiceID != 0 || p.Reason != "target_not_resolved" {
+			t.Errorf("hidden service backend = %+v, want target_not_resolved", p)
+		}
+	})
 }

@@ -64,9 +64,13 @@ func TestLoadTraffic(t *testing.T) {
 	}
 
 	var asked []string
-	mode := "" // "full": a answer of PeersLimit rows; "fail": ClickHouse down
+	mode := "" // "full": a answer of PeersLimit rows; "fail": ClickHouse down; "slow": never answers
 	ch := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
+		if mode == "slow" {
+			<-r.Context().Done()
+			return
+		}
 		if mode == "fail" {
 			http.Error(w, "Code: 241", http.StatusInternalServerError)
 			return
@@ -129,6 +133,12 @@ func TestLoadTraffic(t *testing.T) {
 	mode = "fail"
 	if _, err = LoadTraffic(ctx, d.SQL, signoz.NewClient(ch.URL, "u", "p"), gws, "24h"); err == nil {
 		t.Error("ClickHouse 500 must be an error")
+	}
+	mode = "slow"
+	defer func(d time.Duration) { trafficTimeout = d }(trafficTimeout)
+	trafficTimeout = 50 * time.Millisecond
+	if _, err = LoadTraffic(ctx, d.SQL, signoz.NewClient(ch.URL, "u", "p"), gws, "24h"); err == nil {
+		t.Error("ClickHouse past trafficTimeout must be an error")
 	}
 
 	// A caller outside the viewer's scope is not named.

@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { gatewayAPI } from "@/lib/api";
-import type { Backend, BackendTraffic, Caller, Door } from "@/lib/types";
+import type { Backend, BackendTraffic, Caller, Door, Gateway } from "@/lib/types";
 import { useLocale } from "@/contexts/LocaleContext";
 import { getTimeAgo } from "@/lib/utils";
 import Lozenge, { type LozengeAppearance } from "@/components/ui/Lozenge";
@@ -14,7 +14,7 @@ import StatusAlert from "@/components/ui/StatusAlert";
 import { SkeletonTable } from "@/components/ui/Skeleton";
 import { ListRow, RowGroupTitle, RowList, RowText } from "@/components/ui/RowList";
 import { TONE_LOZENGE } from "./GatewayRoutesTable";
-import { directShare, modeTone, sortDoors } from "./gatewayModel";
+import { directShare, gapsReliable, modeTone, sortDoors } from "./gatewayModel";
 
 // The Requisições tab's windows (RequestsTab), less 1h.
 const RANGES = ["24h", "7d", "30d"] as const;
@@ -22,8 +22,10 @@ const DOOR_LOZENGE: Record<Door["exposure"], LozengeAppearance> = { public: "rem
 
 /** Desvios: for each backend behind a gateway route, the other doors to it
  *  (public ones flagged), then who called it directly. The traffic half reads
- *  SigNoz on its own: when SigNoz is off or fails, only that panel says so. */
-export default function GatewayBypassPanel() {
+ *  SigNoz on its own: when SigNoz is off or fails, only that panel says so.
+ *  Both lists start from the gateway routes: unread routes read as "nothing
+ *  here", so that is said first, like Lacunas does. */
+export default function GatewayBypassPanel({ gateways }: { gateways: Gateway[] }) {
   const { t } = useLocale();
   const { data, isLoading, isError, error } = useQuery({ queryKey: ["gateway", "bypass"], queryFn: gatewayAPI.bypass });
   const backends = data ?? [];
@@ -31,6 +33,9 @@ export default function GatewayBypassPanel() {
 
   return (
     <div className="space-y-6">
+      {!gapsReliable(gateways) && (
+        <StatusAlert variant="warning">{gateways.length === 0 ? t("gateway.bypass.noGateway") : t("gateway.bypass.unreliable")}</StatusAlert>
+      )}
       {isLoading ? (
         <SkeletonTable rows={6} />
       ) : isError ? (

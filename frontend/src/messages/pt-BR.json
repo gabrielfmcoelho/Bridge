@@ -5126,6 +5126,8 @@
       "doors": "Outras portas",
       "doorsHint": "Para cada backend atrás de uma rota do gateway: os nomes DNS, sites de outros proxies, URLs do catálogo e o nome do próprio backend que chegam a ele sem o gateway. As públicas são caminhos que o contornam.",
       "doorsEmpty": "Nenhuma rota do gateway chega a um backend conhecido.",
+      "noGateway": "Nenhum gateway está visível, então nenhum backend pode ser listado aqui: listas vazias não significam que nada contorna o gateway.",
+      "unreliable": "As rotas do gateway não puderam ser lidas no último scan; estas listas podem estar incompletas: um backend atrás do gateway pode faltar aqui.",
       "targetNotResolved": "Destino não resolvido: o scan não ligou esta rota a um serviço.",
       "noDoors": "Nenhuma outra porta: só o gateway chega a ele.",
       "kind": {
@@ -5143,7 +5145,7 @@
       "notObservedHint": "O host dele não roda um Traefik rastreado, ou ele não tem domínio, então as chamadas não podem ser contadas.",
       "counts": "{via} pelo gateway · {direct} diretas",
       "directShare": "{pct} diretas",
-      "noCalls": "Nenhuma chamada no período",
+      "noCalls": "Nenhuma chamada rastreada no período: a rota pode não passar por este Traefik.",
       "truncated": "No mínimo: a lista de chamadores atingiu o limite, então os números podem ser maiores."
     }
   }

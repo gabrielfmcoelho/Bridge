@@ -36,6 +36,9 @@ type BackendTraffic struct {
 	Truncated       bool     `json:"truncated,omitempty"` // SigNoz answered its row limit: the counts are lower bounds
 }
 
+// trafficTimeout bounds LoadTraffic's ClickHouse queries (one per backend, in sequence).
+var trafficTimeout = 30 * time.Second
+
 // LoadTraffic counts, per distinct target service of the gateways' routes, the
 // Traefik server spans of its domains that came from a gateway (the peer is a
 // gateway's address) and from anywhere else.
@@ -59,6 +62,8 @@ func LoadTraffic(ctx context.Context, db *sql.DB, sig *signoz.Client, gws []Gate
 	svcs := store.NewServiceRepo(db)
 	hosts := store.NewHostRepo(db)
 	resolved := map[string]*Caller{} // address → host fields, nil when unresolved
+	ctx, cancel := context.WithTimeout(ctx, trafficTimeout)
+	defer cancel()
 
 	out := []BackendTraffic{}
 	seen := map[int64]bool{}
@@ -143,6 +148,8 @@ func resolveCaller(ctx context.Context, db *sql.DB, hosts *store.HostRepo, addr 
 	if addr == "" {
 		return nil, nil
 	}
+	// "Exactly one" counts hidden hosts too: counting only visible ones would
+	// name the wrong host when a hidden one shares the address.
 	hs, err := hosts.LiveByHostname(ctx, addr)
 	if err != nil || len(hs) != 1 {
 		return nil, err

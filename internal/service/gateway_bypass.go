@@ -222,6 +222,10 @@ func bypassDoors(ctx context.Context, c *bypassCache, gwHosts map[int64]bool, r 
 			if name == "" {
 				name = l.ProxyHostName
 			}
+			// The backend's own Traefik serving its origin name is that origin, not another proxy.
+			if l.ProxyHostID == b.TargetHostID && slices.ContainsFunc(doors, func(x Door) bool { return x.Kind == "origin" && x.Name == strings.ToLower(name) }) {
+				continue
+			}
 			var rec *models.DNSRecord
 			var err error
 			if l.DNSID != 0 {

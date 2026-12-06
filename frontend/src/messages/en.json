@@ -5126,6 +5126,8 @@
       "doors": "Other doors",
       "doorsHint": "For each backend behind a gateway route: the DNS names, other proxies' sites, catalog URLs and the backend's own name that reach it without the gateway. The public ones are ways around it.",
       "doorsEmpty": "No gateway route reaches a known backend.",
+      "noGateway": "No gateway is visible, so no backend can be listed here: empty lists don't mean nothing goes around the gateway.",
+      "unreliable": "Gateway routes couldn't be read at the last scan, so these lists may be incomplete: a backend behind the gateway can be missing here.",
       "targetNotResolved": "Target not resolved: the scan didn't link this route to a service.",
       "noDoors": "No other door: only the gateway reaches it.",
       "kind": {
@@ -5143,7 +5145,7 @@
       "notObservedHint": "Its host runs no traced Traefik, or it has no domain, so its calls can't be counted.",
       "counts": "{via} through the gateway · {direct} direct",
       "directShare": "{pct} direct",
-      "noCalls": "No calls in this period",
+      "noCalls": "No traced calls in this period: the route may not pass through this Traefik.",
       "truncated": "At least: the caller list hit its limit, so the counts may be higher."
     }
   }

@@ -81,12 +81,24 @@ function mockWebRoutes(): WebRoute[] {
   ];
 }
 
+// The gateway's route reading in the mock: POST /mock/api/__gateway
+// {"state": "needs_rescan" | "error"} makes its routes unread, {"state": "ok"} reads them.
+// ponytail: module memory, not reset by __reset.
+let mockGatewayState: "ok" | "needs_rescan" | "error" = "ok";
+
 // The SEAD gateway as its latest scan reads it: a token route fronting the
 // Gestor API, its public openapi.json, a passthrough, a hand-made route with no
 // hosts and Keycloak's token endpoint, one link status each.
 function mockGateways(): Gateway[] {
   const gw = db.hosts.find((h) => h.id === 6);
   if (!gw) return [];
+  if (mockGatewayState !== "ok") {
+    return [{
+      host_id: gw.id, host_slug: gw.oficial_slug, host_name: gw.nickname, address: gw.hostname,
+      scanned_at: new Date(Date.now() - 3 * 3_600_000).toISOString(), version: "3.13.0", routes: [],
+      needs_rescan: mockGatewayState === "needs_rescan", error: mockGatewayState === "error" ? "Control API did not answer" : undefined,
+    }];
+  }
   const api = db.apiCatalogs.find((a) => a.id === 3);
   const link = (serverName: string, path: string, target: string, status: WebRoute["status"], hostId?: number, serviceId?: number): WebRoute => {
     const h = db.hosts.find((x) => x.id === hostId);
@@ -658,6 +670,11 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
   if (method === "POST" && p === "__reset") {
     resetDB();
     return json({ status: "ok" });
+  }
+  if (method === "POST" && p === "__gateway") {
+    const state = (await readJSON<{ state?: string }>(request)).state;
+    mockGatewayState = state === "needs_rescan" || state === "error" ? state : "ok";
+    return json({ state: mockGatewayState });
   }
   if (method === "POST" && p === "__signoz") {
     mockSignoz = (await readJSON<{ enabled?: boolean }>(request)).enabled !== false;
@@ -1462,7 +1479,9 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
   if (method === "GET" && p === "gateway/bypass/traffic") {
     const k = ({ "24h": 1, "7d": 7, "30d": 30 } as Record<string, number>)[qs.get("range") || "24h"];
     if (!k) return json({ error: "invalid range" }, 400);
-    return json(mockSignoz ? { available: true, backends: mockTraffic(k) } : { available: false, reason: "not_configured", backends: [] });
+    const routes = new Set(mockGateways().flatMap((g) => g.routes.map((r) => r.id)));
+    const backends = mockTraffic(k).filter((b) => routes.has(b.route_id));
+    return json(mockSignoz ? { available: true, backends } : { available: false, reason: "not_configured", backends: [] });
   }
   if (method === "GET" && p === "gateway/routes") {
     const id = Number(qs.get("api_id"));
