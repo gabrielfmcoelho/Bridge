@@ -26,6 +26,7 @@ export default function GatewayRoutesCard({ apiId }: { apiId: number }) {
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0 text-sm">
                 <span className="font-mono text-[var(--text-primary)] break-all">{r.path || "/"}</span>
                 <Lozenge appearance={TONE_LOZENGE[modeTone(r.mode)]}>{t(`gateway.mode.${r.mode}`)}</Lozenge>
+                {r.disabled && <Lozenge>{t("gateway.disabled")}</Lozenge>}
                 <span className="text-xs text-[var(--text-secondary)]">{t(`gateway.exposure.${exposure(r)}`)}</span>
                 {svc && (
                   <Link href={`/services/${svc.target_service_id}`} className="text-xs text-[var(--accent)] hover:underline">{svc.target_service_name}</Link>

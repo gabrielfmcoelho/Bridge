@@ -178,7 +178,7 @@ func apisixLocations(t *testing.T, file string) (*APISIXNode, map[string][]strin
 	}
 	// The routes carried plugins whose config holds canaries (a header, a
 	// client secret, a Lua body): their names may leave the VM, their config not.
-	for _, leak := range []string{"CANARY", "client_secret", "regex_uri", "X-Token", "labels", "gateway-bootstrap"} {
+	for _, leak := range []string{"CANARY", "plugins", "client_secret", "regex_uri", "X-Token", "labels", "gateway-bootstrap"} {
 		if strings.Contains(string(raw), leak) {
 			t.Errorf("%s holds %q: plugin config left the VM", file, leak)
 		}

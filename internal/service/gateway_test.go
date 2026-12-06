@@ -69,6 +69,7 @@ func TestGaps(t *testing.T) {
 		{ID: 1, Name: "ext", Origem: "externa"},
 		{ID: 2, Name: "behind", Origem: "propria"},
 		{ID: 3, Name: "loose", Origem: "terceiro", BaseURL: "https://x/loose"},
+		{ID: 4, Name: "off", Origem: "propria"},
 	}
 	route := func(id string, api int64, mode string, managed bool) GatewayRoute {
 		return GatewayRoute{APISIXRoute: sshtest.APISIXRoute{ID: id, Mode: mode, Managed: managed}, APIID: api}
@@ -79,10 +80,11 @@ func TestGaps(t *testing.T) {
 		route("c", 0, sshtest.APISIXModeKeycloak, true),
 		route("d", 0, sshtest.APISIXModeToken, true),
 		route("e", 0, sshtest.APISIXModePassthrough, false),
+		{APISIXRoute: sshtest.APISIXRoute{ID: "f", Mode: sshtest.APISIXModeToken, Managed: true, Disabled: true}, APIID: 4}, // 4's only route is off
 	}}}
 	g := Gaps(gws, apis)
-	if len(g.APIsNotBehind) != 1 || g.APIsNotBehind[0].ID != 3 || g.APIsNotBehind[0].BaseURL != "https://x/loose" {
-		t.Errorf("APIsNotBehind = %+v, want only 3", g.APIsNotBehind)
+	if len(g.APIsNotBehind) != 2 || g.APIsNotBehind[0].ID != 3 || g.APIsNotBehind[0].BaseURL != "https://x/loose" || g.APIsNotBehind[1].ID != 4 {
+		t.Errorf("APIsNotBehind = %+v, want 3 and 4", g.APIsNotBehind)
 	}
 	if len(g.RoutesWithoutAPI) != 2 || g.RoutesWithoutAPI[0].ID != "d" || g.RoutesWithoutAPI[1].ID != "e" {
 		t.Errorf("RoutesWithoutAPI = %+v, want d,e", g.RoutesWithoutAPI)

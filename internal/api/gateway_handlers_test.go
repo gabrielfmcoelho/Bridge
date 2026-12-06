@@ -13,7 +13,8 @@ import (
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/store"
 )
 
-func gatewayFixture(t *testing.T) (get func(cookie, path string) (int, map[string]any), admin, editor, viewer string, apiID int64) {
+// viewerSeesAPI puts the viewer in an org unit holding the API (never the host).
+func gatewayFixture(t *testing.T, viewerSeesAPI bool) (get func(cookie, path string) (int, map[string]any), admin, editor, viewer string, apiID int64) {
 	t.Helper()
 	d, err := dbtest.Open(t)
 	if err != nil {
@@ -35,7 +36,7 @@ func gatewayFixture(t *testing.T) (get func(cookie, path string) (int, map[strin
 	}
 	admin, adminID := session("ana", "admin")
 	editor, _ = session("edu", "editor")
-	viewer, _ = session("vic", "viewer")
+	viewer, viewerID := session("vic", "viewer")
 	get = func(cookie, path string) (int, map[string]any) {
 		t.Helper()
 		req := httptest.NewRequest("GET", path, nil)
@@ -62,11 +63,23 @@ func gatewayFixture(t *testing.T) (get func(cookie, path string) (int, map[strin
 	if err := store.NewAPICatalogRepo(d.SQL).Create(ctx, a, nil); err != nil {
 		t.Fatalf("api: %v", err)
 	}
+	if viewerSeesAPI {
+		var e int64
+		if err := d.SQL.QueryRow(`INSERT INTO entidades (name, slug) VALUES ('E', 'e') RETURNING id`).Scan(&e); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.NewUserEntidadeRepo(d.SQL).Replace(ctx, viewerID, []int64{e}, e); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.NewAssetEntidadeRepo(d.SQL).Replace(ctx, d.SQL, store.AssetAPICatalog, a.ID, models.AssetGrants{CreatorEntidadeID: &e}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return get, admin, editor, viewer, a.ID
 }
 
 func TestGatewayPermission(t *testing.T) {
-	get, admin, editor, viewer, _ := gatewayFixture(t)
+	get, admin, editor, viewer, _ := gatewayFixture(t, false)
 	if code, _ := get(viewer, "/api/gateway"); code != http.StatusForbidden {
 		t.Errorf("viewer = %d, want 403", code)
 	}
@@ -86,7 +99,7 @@ func TestGatewayPermission(t *testing.T) {
 }
 
 func TestGatewayInvisibleHost(t *testing.T) {
-	get, _, editor, _, _ := gatewayFixture(t)
+	get, _, editor, _, _ := gatewayFixture(t, false)
 	code, obj := get(editor, "/api/gateway")
 	if gws, ok := obj["gateways"].([]any); code != http.StatusOK || !ok || len(gws) != 0 {
 		t.Errorf("editor = %d %v, want 200 {gateways:[]}", code, obj)
@@ -94,7 +107,7 @@ func TestGatewayInvisibleHost(t *testing.T) {
 }
 
 func TestGatewayRoutesByAPI(t *testing.T) {
-	get, admin, _, viewer, id := gatewayFixture(t)
+	get, admin, _, viewer, id := gatewayFixture(t, false)
 	code, obj := get(admin, "/api/gateway/routes?api_id="+itoa(id))
 	data, _ := obj["data"].([]any)
 	if code != http.StatusOK || len(data) != 1 {
@@ -111,7 +124,7 @@ func TestGatewayRoutesByAPI(t *testing.T) {
 }
 
 func TestGatewayBypassEndpoint(t *testing.T) {
-	get, admin, _, viewer, _ := gatewayFixture(t)
+	get, admin, _, viewer, _ := gatewayFixture(t, false)
 	if code, _ := get(viewer, "/api/gateway/bypass"); code != http.StatusForbidden {
 		t.Errorf("viewer = %d, want 403", code)
 	}
@@ -126,7 +139,7 @@ func TestGatewayBypassEndpoint(t *testing.T) {
 }
 
 func TestGatewayTrafficUnavailable(t *testing.T) {
-	get, admin, _, viewer, _ := gatewayFixture(t)
+	get, admin, _, viewer, _ := gatewayFixture(t, false)
 	if code, _ := get(viewer, "/api/gateway/bypass/traffic"); code != http.StatusForbidden {
 		t.Errorf("viewer = %d, want 403", code)
 	}
@@ -139,5 +152,14 @@ func TestGatewayTrafficUnavailable(t *testing.T) {
 	}
 	if code, _ := get(admin, "/api/gateway/bypass/traffic?range=3d"); code != http.StatusBadRequest {
 		t.Errorf("bad range = %d, want 400", code)
+	}
+}
+
+// A caller who sees the API but not the gateway host gets no route, not a 404.
+func TestGatewayRoutesHiddenGateway(t *testing.T) {
+	get, _, _, viewer, id := gatewayFixture(t, true)
+	code, obj := get(viewer, "/api/gateway/routes?api_id="+itoa(id))
+	if data, ok := obj["data"].([]any); code != http.StatusOK || !ok || len(data) != 0 {
+		t.Errorf("hidden gateway = %d %v, want 200 {data:[]}", code, obj)
 	}
 }
