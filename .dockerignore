@@ -1,0 +1,14 @@
+.git
+.env*
+**/node_modules
+**/.next
+/docs
+/out
+/sshcm
+.claude
+.superpowers
+.harness-worktrees
+*.test
+*.db
+*.sqlite*
+*.sshcmbak
