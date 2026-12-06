@@ -10,7 +10,7 @@ import Lozenge, { type LozengeAppearance } from "@/components/ui/Lozenge";
 import { tableClasses } from "@/components/ui/Table";
 import { exposure, modeTone, routeLinkStatus, type LinkStatus, type Tone } from "./gatewayModel";
 
-const TONE_LOZENGE: Record<Tone, LozengeAppearance> = { success: "success", info: "inprogress", warning: "moved", accent: "new" };
+export const TONE_LOZENGE: Record<Tone, LozengeAppearance> = { success: "success", info: "inprogress", warning: "moved", accent: "new" };
 const LINK_LOZENGE: Record<Exclude<LinkStatus, "none">, LozengeAppearance> = {
   linked: "success", no_service: "moved", not_scanned: "moved", unknown_host: "removed",
 };

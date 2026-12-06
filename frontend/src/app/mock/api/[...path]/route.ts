@@ -1414,6 +1414,10 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
     if (!db.apiCatalogs.some((a) => a.id === id)) return notFound("not found");
     return json(paginate(mockGateways().flatMap((g) => g.routes).filter((r) => r.api_id === id), qs.get("page"), qs.get("per_page")));
   }
+  if (method === "GET" && /^api-catalog\/\d+$/.test(p)) {
+    const a = db.apiCatalogs.find((x) => x.id === Number(p.split("/")[1]));
+    return a ? json(a) : notFound("not found");
+  }
   if (method === "GET" && p === "api-catalog") {
     const svc = Number(qs.get("service_id")), proj = Number(qs.get("project_id"));
     const rows = db.apiCatalogs.filter((a) => (!svc || a.service_ids.includes(svc)) && (!proj || a.project_ids.includes(proj)));

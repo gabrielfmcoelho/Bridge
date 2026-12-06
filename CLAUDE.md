@@ -713,8 +713,9 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   `GET /api/gateway`, `/gaps`, `/routes?api_id=`): read-only. A **gateway** is a
   host whose latest scan has an `apisix` web server (`LatestWithWebServer`); the
   APISIX probe (`apisix.go`) adds `route_list` per node — id, name, hosts, uris,
-  targets, `plugin_names` (sorted names only) and `managed`
-  (`labels["managed-by"] == "gateway-bootstrap"`) — and a node read before that
+  targets, `plugins` (sorted names only; the probe's Lua emits them as
+  `plugin_names`, so a capture guard on the word "plugins" still means config)
+  and `managed` (`labels["managed-by"] == "gateway-bootstrap"`) — and a node read before that
   field existed has `needs_rescan` (modes show after its next scan). **Plugin
   names may leave the VM; plugin config never does.** `setAPISIXModes`
   (`apisix_mode.go`) derives `mode`: `openid-connect` → `token`; a target on the
