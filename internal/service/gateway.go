@@ -189,7 +189,9 @@ func Gaps(gws []Gateway, apis []models.APICatalog) GatewayGaps {
 	for _, gw := range gws {
 		for _, r := range gw.Routes {
 			if r.APIID != 0 {
-				behind[r.APIID] = true
+				if !r.Disabled { // a disabled route fronts nothing
+					behind[r.APIID] = true
+				}
 			} else if r.Mode != sshtest.APISIXModePublic && r.Mode != sshtest.APISIXModeKeycloak {
 				g.RoutesWithoutAPI = append(g.RoutesWithoutAPI, r)
 			}
