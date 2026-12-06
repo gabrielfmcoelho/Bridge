@@ -15,6 +15,7 @@ import { extractJSON, coerceToSchema, coercePriority } from "@/lib/aiDraft";
 import type {
   Offering, ServiceRequest, RequestEvent, RequestStatus, CatalogHit, AssetGrantsInput,
   Host, Service, DNSRecord, DNSProxyAlias, Project, ApiCatalog, ExternalTool, Database, OSUpdateRun, OSUpdateResult, ReleaseReport, RiskWarning, WebRoute,
+  Gateway, GatewayRoute, GatewayGaps, Backend, BackendTraffic, Door,
   VulnFinding, DependencyDetail, DependencyGroup,
   ShareBundleView, ShareBundleAccessEntry, ShareFile, ShareSubmission, SubmissionReceipt, SubmissionStatus,
   ShareItemInput, IssuesSelector, BundleBacklog, BundleTopology,
@@ -77,6 +78,104 @@ function mockWebRoutes(): WebRoute[] {
     row("/bi", "10.0.0.99:8080", 8080, "unknown_host"),
     row("/metrics", "http://10.0.0.18:9090", 9090, "no_service", 3),
     row("/relatorios", "10.0.0.16:8180", 8180, "not_scanned", 4),
+  ];
+}
+
+// The gateway's route reading in the mock: POST /mock/api/__gateway
+// {"state": "needs_rescan" | "error"} makes its routes unread, {"state": "ok"} reads them.
+// ponytail: module memory, not reset by __reset.
+let mockGatewayState: "ok" | "needs_rescan" | "error" = "ok";
+
+// The SEAD gateway as its latest scan reads it: a token route fronting the
+// Gestor API, its public openapi.json, a passthrough, a hand-made route with no
+// hosts and Keycloak's token endpoint, one link status each.
+function mockGateways(): Gateway[] {
+  const gw = db.hosts.find((h) => h.id === 6);
+  if (!gw) return [];
+  if (mockGatewayState !== "ok") {
+    return [{
+      host_id: gw.id, host_slug: gw.oficial_slug, host_name: gw.nickname, address: gw.hostname,
+      scanned_at: new Date(Date.now() - 3 * 3_600_000).toISOString(), version: "3.13.0", routes: [],
+      needs_rescan: mockGatewayState === "needs_rescan", error: mockGatewayState === "error" ? "Control API did not answer" : undefined,
+    }];
+  }
+  const api = db.apiCatalogs.find((a) => a.id === 3);
+  const link = (serverName: string, path: string, target: string, status: WebRoute["status"], hostId?: number, serviceId?: number): WebRoute => {
+    const h = db.hosts.find((x) => x.id === hostId);
+    const s = db.services.find((x) => x.id === serviceId);
+    const [addr, port] = target.replace(/^\w+:\/\//, "").split(":");
+    return {
+      proxy_host_id: gw.id, proxy_host_slug: gw.oficial_slug, proxy_host_name: gw.nickname, server_name: serverName, path, target,
+      target_addr: addr, target_port: Number(port), target_host_id: h?.id, target_host_slug: h?.oficial_slug, target_host_name: h?.nickname,
+      target_service_id: s?.id, target_service_name: s?.nickname, status,
+    };
+  };
+  const route = (o: Partial<GatewayRoute> & Pick<GatewayRoute, "id" | "uris" | "path" | "mode" | "targets">): GatewayRoute => ({
+    hosts: ["api.sead.pi.gov.br"], plugins: [], managed: true, internal: false, links: [], ...o,
+  });
+  const gestor = "http://api-gestor.10.0.122.91.sslip.io:80";
+  return [{
+    host_id: gw.id, host_slug: gw.oficial_slug, host_name: gw.nickname, address: gw.hostname,
+    scanned_at: new Date(Date.now() - 3 * 3_600_000).toISOString(), version: "3.13.0", needs_rescan: false,
+    routes: [
+      route({ id: "gestor", name: "gestor", uris: ["/gestor", "/gestor/*"], path: "/gestor", mode: "token", targets: [gestor],
+        plugins: ["openid-connect", "proxy-rewrite"], api_id: api?.id, api_name: api?.name,
+        links: [link("api.sead.pi.gov.br", "/gestor/*", gestor, "linked", 5, 3)] }),
+      route({ id: "gestor-openapi", uris: ["/gestor/openapi.json"], path: "/gestor/openapi.json", mode: "public", targets: [gestor],
+        plugins: ["proxy-rewrite"], links: [link("api.sead.pi.gov.br", "/gestor/openapi.json", gestor, "linked", 5, 3)] }),
+      route({ id: "bridge", name: "bridge", uris: ["/bridge/*"], path: "/bridge", mode: "passthrough", targets: ["http://10.0.122.95:8080"],
+        plugins: ["proxy-rewrite"], links: [link("api.sead.pi.gov.br", "/bridge/*", "http://10.0.122.95:8080", "no_service", 4)] }),
+      route({ id: "512779934476911347", uris: ["/legado/*"], path: "/legado", mode: "passthrough", hosts: [], managed: false,
+        targets: ["http://10.0.0.99:8080"], links: [link("", "/legado/*", "http://10.0.0.99:8080", "unknown_host")] }),
+      route({ id: "realm-token", name: "realm-token", uris: ["/realms/apis/protocol/openid-connect/token"], hosts: ["10.0.122.89"], internal: true,
+        path: "/realms/apis/protocol/openid-connect/token", mode: "keycloak", targets: ["http://keycloak:8080"], plugins: ["limit-count"] }),
+      route({ id: "portal", name: "portal", uris: ["/portal/*"], path: "/portal", mode: "passthrough", targets: ["http://srv-sga-web01.exemplo.internal:8080"],
+        plugins: ["proxy-rewrite"], links: [link("api.sead.pi.gov.br", "/portal/*", "http://srv-sga-web01.exemplo.internal:8080", "linked", 2, 2)] }),
+    ],
+  }];
+}
+
+// The doors around each mock backend (service.LoadBypass), by target service:
+// every kind and exposure once.
+const MOCK_DOORS: Record<number, Door[]> = {
+  3: [
+    { kind: "dns", name: "chamados.sead.pi.gov.br", exposure: "public", flagged: true, dns_id: 2 },
+    { kind: "proxy", name: "gestor.sead.pi.gov.br", exposure: "not_probed", flagged: false, proxy_host_id: 99, proxy_host_name: "SAPDEV-API-KONG01", proxy_service_name: "kong" },
+    { kind: "origin", name: "api-gestor.10.0.122.91.sslip.io", exposure: "internal", flagged: false },
+  ],
+  2: [
+    { kind: "dns", name: "portal.sead.pi.gov.br", exposure: "public", flagged: true, dns_id: 1 },
+    { kind: "catalog", name: "servidor.pi.gov.br", exposure: "not_probed", flagged: false, url: "https://servidor.pi.gov.br/api/v1" },
+  ],
+};
+
+// One backend per route and target service; a route the scan linked to no service has none.
+function mockBypass(): Backend[] {
+  return mockGateways().flatMap((g) => g.routes).map((r) => {
+    const l = r.links.find((x) => x.target_service_id);
+    const base = { route_id: r.id, path: r.path, mode: r.mode };
+    return l?.target_service_id
+      ? { ...base, target_host_id: l.target_host_id, target_service_id: l.target_service_id, target_service_name: l.target_service_name, doors: MOCK_DOORS[l.target_service_id] ?? [] }
+      : { ...base, doors: [], reason: "target_not_resolved" as const };
+  });
+}
+
+// SigNoz in the mock: POST /mock/api/__signoz {"enabled": false} turns it off.
+// ponytail: module memory, not reset by __reset.
+let mockSignoz = true;
+
+// Traffic per distinct target service (service.LoadTraffic), k = days in the window.
+// chamados-api's host runs a traced Traefik; the portal's (legacy) does not.
+function mockTraffic(k: number): BackendTraffic[] {
+  const web = db.hosts.find((h) => h.id === 2);
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  return [
+    { route_id: "gestor", path: "/gestor", target_service_id: 3, domains: ["chamados.sead.pi.gov.br"], observed: true, via_gateway: 120 * k, direct: 30 * k,
+      callers: [
+        { addr: "203.0.113.24", count: 18 * k, last_seen: ago(12), paths: ["/chamados", "/chamados/1042"] },
+        { addr: web?.hostname ?? "", count: 12 * k, last_seen: ago(95), paths: ["/chamados/abertos"], host_id: web?.id, host_slug: web?.oficial_slug, host_name: web?.nickname },
+      ] },
+    { route_id: "portal", path: "/portal", target_service_id: 2, domains: ["portal.sead.pi.gov.br"], observed: false, via_gateway: 0, direct: 0, callers: [] },
   ];
 }
 
@@ -571,6 +670,15 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
   if (method === "POST" && p === "__reset") {
     resetDB();
     return json({ status: "ok" });
+  }
+  if (method === "POST" && p === "__gateway") {
+    const state = (await readJSON<{ state?: string }>(request)).state;
+    mockGatewayState = state === "needs_rescan" || state === "error" ? state : "ok";
+    return json({ state: mockGatewayState });
+  }
+  if (method === "POST" && p === "__signoz") {
+    mockSignoz = (await readJSON<{ enabled?: boolean }>(request)).enabled !== false;
+    return json({ enabled: mockSignoz });
   }
   if (method === "POST" && p === "__user") {
     const body = await readJSON<SwitchUserBody>(request);
@@ -1134,7 +1242,7 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
     return f ? json(f) : notFound("finding not found");
   }
   // Both monitoring halves answer, each with its own "nothing to read here".
-  if (method === "GET" && p === "telemetry/status") return json({ enabled: true });
+  if (method === "GET" && p === "telemetry/status") return json({ enabled: mockSignoz });
   if (method === "GET" && (p === "telemetry/requests" || p === "telemetry/spans")) return json({ available: false, reason: "no_domain" });
   if (method === "GET" && /^hosts\/[^/]+\/sentinel$/.test(p)) {
     return json({ status: { available: false, reason: "no_sentinel", metrics: false, traffic: false }, snapshot: null, services: {}, alerts: [] });
@@ -1354,6 +1462,36 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
       }
     }
     return notFound("database not found");
+  }
+  // ── Atlas gateway (service.LoadGateways / service.Gaps) ─────────────
+  if (method === "GET" && p === "gateway") return json({ gateways: mockGateways() });
+  if (method === "GET" && p === "gateway/gaps") {
+    const routes = mockGateways().flatMap((g) => g.routes);
+    const gaps: GatewayGaps = {
+      apis_not_behind: db.apiCatalogs.filter((a) => a.origem !== "externa" && !routes.some((r) => r.api_id === a.id))
+        .map((a) => ({ id: a.id, name: a.name, base_url: a.base_url ?? "" })),
+      routes_without_api: routes.filter((r) => !r.api_id && r.mode !== "public" && r.mode !== "keycloak"),
+      hand_made: routes.filter((r) => !r.managed),
+    };
+    return json(gaps);
+  }
+  if (method === "GET" && p === "gateway/bypass") return json({ backends: mockBypass() });
+  if (method === "GET" && p === "gateway/bypass/traffic") {
+    const k = ({ "24h": 1, "7d": 7, "30d": 30 } as Record<string, number>)[qs.get("range") || "24h"];
+    if (!k) return json({ error: "invalid range" }, 400);
+    const routes = new Set(mockGateways().flatMap((g) => g.routes.map((r) => r.id)));
+    const backends = mockTraffic(k).filter((b) => routes.has(b.route_id));
+    return json(mockSignoz ? { available: true, backends } : { available: false, reason: "not_configured", backends: [] });
+  }
+  if (method === "GET" && p === "gateway/routes") {
+    const id = Number(qs.get("api_id"));
+    if (!id) return json({ error: "api_id is required" }, 400);
+    if (!db.apiCatalogs.some((a) => a.id === id)) return notFound("not found");
+    return json(paginate(mockGateways().flatMap((g) => g.routes).filter((r) => r.api_id === id), qs.get("page"), qs.get("per_page")));
+  }
+  if (method === "GET" && /^api-catalog\/\d+$/.test(p)) {
+    const a = db.apiCatalogs.find((x) => x.id === Number(p.split("/")[1]));
+    return a ? json(a) : notFound("not found");
   }
   if (method === "GET" && p === "api-catalog") {
     const svc = Number(qs.get("service_id")), proj = Number(qs.get("project_id"));

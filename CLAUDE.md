@@ -28,8 +28,8 @@ and contacts. Access is scoped by a hierarchical org-unit tree called
 | Frontend i18n check | `cd frontend && node scripts/i18n-check.mjs` — every literal `t("…")` key exists in both catalogues, en/pt-BR parity, probable untranslated values |
 | Frontend build | `cd frontend && npm run build` |
 | Frontend dev | `cd frontend && npm run dev` |
-| Frontend dev, no Go backend | `cd frontend && npm run dev:mock` — sets `NEXT_PUBLIC_USE_MOCK_API=1`, which repoints `API_BASE` at the in-app mock (`src/app/mock/api/[...path]/route.ts` + `src/mocks/`). **Required for `/catalog` and `/requests`**: those routes have no Go backend yet, so plain `npm run dev` proxies them to Go and gets 404. `POST /mock/api/__user {role, entidade_slug}` switches persona, `POST /mock/api/__reset` re-seeds. |
-| Frontend unit tests | No runner is installed. Run each `*.test.ts` file individually with Node's built-in runner (Node 24 strips TS natively), e.g. `node --test src/lib/entidades.test.ts`. Files: `src/lib/{entidades,requests,aiDraft,offeringSchema,releases,shareBundles,markdown,breadcrumbs,constants,vulns,sshCustomOps,webDns,backupPreview,scanSections}.test.ts`, `src/mocks/scope.test.ts`, `src/app/{hosts,dns,services}/_components/{host,dns,service}Insights.test.ts`, `src/app/atlas/{apis,databases}/_components/{api,database}Insights.test.ts`, `src/app/_home/homeModel.test.ts`, `src/components/ai/chatModel.test.ts` (insight modules stay runtime-import free so Node can run them) |
+| Frontend dev, no Go backend | `cd frontend && npm run dev:mock` — sets `NEXT_PUBLIC_USE_MOCK_API=1`, which repoints `API_BASE` at the in-app mock (`src/app/mock/api/[...path]/route.ts` + `src/mocks/`). **Required for `/catalog` and `/requests`**: those routes have no Go backend yet, so plain `npm run dev` proxies them to Go and gets 404. `POST /mock/api/__user {role, entidade_slug}` switches persona, `POST /mock/api/__reset` re-seeds, `POST /mock/api/__signoz {enabled}` turns the mock SigNoz off or on, `POST /mock/api/__gateway {state: "ok"|"needs_rescan"|"error"}` puts the mock gateway's route reading in that state (default `ok`; neither is reset by `__reset`). |
+| Frontend unit tests | No runner is installed. Run each `*.test.ts` file individually with Node's built-in runner (Node 24 strips TS natively), e.g. `node --test src/lib/entidades.test.ts`. Files: `src/lib/{entidades,requests,aiDraft,offeringSchema,releases,shareBundles,markdown,breadcrumbs,constants,vulns,sshCustomOps,webDns,backupPreview,scanSections}.test.ts`, `src/mocks/scope.test.ts`, `src/app/{hosts,dns,services}/_components/{host,dns,service}Insights.test.ts`, `src/app/atlas/{apis,databases}/_components/{api,database}Insights.test.ts`, `src/app/atlas/gateway/_components/gatewayModel.test.ts`, `src/app/_home/homeModel.test.ts`, `src/components/ai/chatModel.test.ts` (insight modules stay runtime-import free so Node can run them) |
 
 ## Architecture
 
@@ -93,7 +93,7 @@ are `(asset_type, asset_id, entidade_id, relation)` with
 Postgres only (`internal/database/dialect.go`); `SSHCM_DB_DSN` is required.
 Migrations are Go string literals appended to the `migrationsPostgres` slice
 in `internal/database/migrations_postgres.go`, one `// Version N` comment
-per element, currently at **v141**. Use idempotent idioms:
+per element, currently at **v142**. Use idempotent idioms:
 `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`,
 `INSERT ... ON CONFLICT DO NOTHING`.
 A test about one migration must find it **by its content**, never as "the last
@@ -709,6 +709,60 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   on the SEAD gateway the first version read 24 routes and no upstream. The
   test data is the script's real output inside `apache/apisix:3.13.0-debian`
   set up like the gateway's bootstrap, both ways.
+- Gateway module (v142, `internal/service/gateway.go`, Atlas › Gateway,
+  `GET /api/gateway`, `/gaps`, `/routes?api_id=`): read-only. A **gateway** is a
+  host whose latest scan has an `apisix` web server (`LatestWithWebServer`); the
+  APISIX probe (`apisix.go`) adds `route_list` per node — id, name, hosts, uris,
+  targets, `plugins` (sorted names only; the probe's Lua emits them as
+  `plugin_names`, so a capture guard on the word "plugins" still means config)
+  and `managed` (`labels["managed-by"] == "gateway-bootstrap"`) — and a node read before that
+  field existed has `needs_rescan` (modes show after its next scan). **Plugin
+  names may leave the VM; plugin config never does.** `setAPISIXModes`
+  (`apisix_mode.go`) derives `mode`: `openid-connect` → `token`; a target on the
+  `keycloak` host → `keycloak`; same targets as a token route → `public`; else
+  `passthrough`. `internal` = the route has hosts and all are private/loopback
+  or `.sslip.io`. A route's `links` are the gateway host's `web_routes` rows,
+  joined through `LinkableName`; `matchAPI` ties a route to the catalog API
+  whose URL sits on one of its hosts under its path (exact path wins, else the
+  shortest URL path; a tie or no hosts matches nothing). `Gaps`: non-external
+  APIs no route fronts, routes with no API (except `public` / `keycloak`) and
+  hand-made routes (not `managed`) — reliable only when every gateway's routes
+  were read (`gapsReliable`). `gateway.view` (editors, admins) gates the list and
+  gaps; `/routes` is any authenticated user who can see the API (404 otherwise),
+  feeding the API page's `GatewayRoutesCard`. Never writes to the gateway.
+  **Desvios** (`gateway_bypass.go`, `GET /api/gateway/bypass`, `gateway.view`):
+  one backend per route × target service (a route linked to no service is one
+  backend with `reason: target_not_resolved`), with its **doors** — the DNS
+  records linked to the service (`origin` when the domain is a host of one of
+  the route's targets, else `dns`), other proxies' `web_routes` rows reaching
+  the same service on its host (`proxy`; a gateway host's rows are the gateway
+  itself, and the backend host's own row for an `origin` name is that origin), and the route's API's base and listed URLs (`catalog`). A name any
+  gateway serves (every route host of every gateway, raw and through
+  `LinkableName`) is never a door. `doorExposure`: an `.sslip.io` name or a
+  private / loopback / link-local IP → `internal`; no record or never observed
+  from outside (`ext_observed_at`) → `not_probed`; empty `ext_target` or only
+  private addresses in it → `internal`; else `public`. `flagged` = `public`,
+  for every kind — a public `origin` is the most direct bypass. Doors come
+  flagged first (`sortDoors` in `gatewayModel.ts` ranks flagged, public, not
+  probed, internal). Every repo read is scoped, so a hidden record is never
+  read: its door stays, judged by its name alone (dropping it would reveal the
+  record). **Direct traffic** (`gateway_traffic.go`, `GET …/bypass/traffic?range=`
+  1h|24h|7d|30d, else 400): per distinct target service, the Traefik server
+  spans of its `service.ServiceDomains` in SigNoz (`signoz.Peers`), grouped by
+  direct peer and caller (first `X-Forwarded-For`, else the peer). A peer that
+  is a gateway's `Address` gets an empty caller **in SQL**, so each gateway is
+  one row before the 100-row limit (`PeersLimit`; reached → `truncated`, the
+  counts are lower bounds); those rows are `via_gateway`, the rest `direct`,
+  callers summed per address with three paths. `observed` = the service has
+  domains and its host's latest scan (visible) has a `traefik` web server —
+  without it "no traffic" and "not traced" look alike (legacy APIs). A caller
+  is resolved to the one live host whose `hostname` is its address, blanked
+  unless the viewer sees it. SigNoz off → `{available: false, reason:
+  "not_configured"}`, a failed query (or the set of them past 30 s) → `reason: "error"`
+  (logged, never returned); `/bypass` never touches SigNoz, so the doors always
+  render (`GatewayBypassPanel` scopes the alert to its traffic panel). Both
+  lists start from the routes: unread routes (`!gapsReliable`) put a warning
+  above both cards, as on Lacunas.
 - List endpoints return `{data, meta:{page,per_page,total}}`
   (`internal/api/list.go`), unwrapped client-side by `getList` /
   `getListPaginated` in `frontend/src/lib/api.ts`.

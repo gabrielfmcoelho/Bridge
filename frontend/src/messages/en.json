@@ -50,7 +50,8 @@
     "canvas": "Idea boards",
     "home": "Home",
     "vulnerabilities": "Vulnerabilities",
-    "databases": "Databases"
+    "databases": "Databases",
+    "gateway": "API gateway"
   },
   "atlas": {
     "apis": {
@@ -5059,5 +5060,93 @@
       "moreInstalls": "+{count} more — narrow with the search"
     },
     "sourceInventory": "Inventory"
+  },
+  "gateway": {
+    "title": "API gateway",
+    "subtitle": "APISIX routes as the gateway host's latest scan read them, and where the gateway and the API catalog disagree.",
+    "card": {
+      "title": "Gateway routes"
+    },
+    "routes": "Routes",
+    "empty": "No gateway visible",
+    "emptyHint": "No APISIX node was found in the latest scans of the hosts you can see.",
+    "error": "The gateway could not be read at the last scan: {error}",
+    "needsRescan": "This scan predates route reading. Rescan the host to read routes and modes.",
+    "unlinked": "{count} routes point to an upstream the scan could not read.",
+    "routesUnread": "Routes were not read at the last scan.",
+    "noRoutes": "The gateway has no routes.",
+    "col": {
+      "path": "Path",
+      "mode": "Mode",
+      "exposure": "Exposure",
+      "origin": "Origin",
+      "targets": "Targets",
+      "api": "API",
+      "link": "Link"
+    },
+    "mode": {
+      "token": "Token",
+      "public": "Public",
+      "passthrough": "Passthrough",
+      "keycloak": "Keycloak"
+    },
+    "exposure": {
+      "internal": "Internal",
+      "public": "Public",
+      "all_hosts": "Any host",
+      "not_probed": "Not probed"
+    },
+    "managed": "Managed",
+    "handMade": "Hand-made",
+    "disabled": "Disabled",
+    "link": {
+      "linked": "Linked",
+      "no_service": "No service on the port",
+      "not_scanned": "Host not scanned",
+      "unknown_host": "Unknown host"
+    },
+    "hosts": "Hosts",
+    "plugins": "Plugins",
+    "gaps": {
+      "title": "Gaps",
+      "unreliable": "Gateway routes couldn't be read at the last scan, so this list may be incomplete: an API behind the gateway can show up here.",
+      "noGateway": "No gateway is visible, so every API reads as not behind one.",
+      "apisNotBehind": "APIs not behind the gateway",
+      "apisNotBehindHint": "Catalog APIs (not external) that no gateway route fronts.",
+      "apisNotBehindEmpty": "Every catalog API is behind the gateway.",
+      "withoutApi": "Routes without a catalog API",
+      "withoutApiHint": "Token and passthrough routes that match no catalog API.",
+      "withoutApiEmpty": "Every route matches a catalog API.",
+      "handMade": "Hand-made routes",
+      "handMadeHint": "Routes not created by the gateway bootstrap.",
+      "handMadeEmpty": "No hand-made routes."
+    },
+    "bypass": {
+      "title": "Bypasses",
+      "doors": "Other doors",
+      "doorsHint": "For each backend behind a gateway route: the DNS names, other proxies' sites, catalog URLs and the backend's own name that reach it without the gateway. The public ones are ways around it.",
+      "doorsEmpty": "No gateway route reaches a known backend.",
+      "noGateway": "No gateway is visible, so no backend can be listed here: empty lists don't mean nothing goes around the gateway.",
+      "unreliable": "Gateway routes couldn't be read at the last scan, so these lists may be incomplete: a backend behind the gateway can be missing here.",
+      "targetNotResolved": "Target not resolved: the scan didn't link this route to a service.",
+      "noDoors": "No other door: only the gateway reaches it.",
+      "kind": {
+        "dns": "DNS record",
+        "proxy": "Another proxy",
+        "catalog": "Catalog URL",
+        "origin": "The backend's own name"
+      },
+      "traffic": "Direct traffic",
+      "trafficHint": "Who called each backend without going through the gateway, from its Traefik spans in SigNoz.",
+      "trafficEmpty": "No backend behind the gateway to observe.",
+      "notConfigured": "SigNoz is not configured, so direct traffic can't be observed. The doors above don't depend on it.",
+      "trafficError": "SigNoz didn't answer. Try again in a moment.",
+      "notObserved": "Traffic not observed",
+      "notObservedHint": "Its host runs no traced Traefik, or it has no domain, so its calls can't be counted.",
+      "counts": "{via} through the gateway · {direct} direct",
+      "directShare": "{pct} direct",
+      "noCalls": "No traced calls in this period: the route may not pass through this Traefik.",
+      "truncated": "At least: the caller list hit its limit, so the counts may be higher."
+    }
   }
 }

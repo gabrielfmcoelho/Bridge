@@ -31,6 +31,7 @@ import { useSpecActions } from "../_components/useSpecActions";
 import { isSpecStale, ORIGEM_COLOR } from "../_components/apiInsights";
 import { useApiLinkNames } from "../_components/apiDisplay";
 import Link from "next/link";
+import GatewayRoutesCard from "@/components/gateway/GatewayRoutesCard";
 import ApiProfile from "./_components/ApiProfile";
 import SectionCard from "@/components/ui/SectionCard";
 import { MarkdownContent } from "@/components/ui/MarkdownEditor";
@@ -232,6 +233,7 @@ export default function ApiDetail({ id }: { id: number }) {
                 <ServiceLinks title={t("atlas.apis.servedBy")} ids={services} empty={t("atlas.apis.noServedBy")} />
               )}
               <ServiceLinks title={t("atlas.apis.consumedBy")} ids={consumers} empty={t("atlas.apis.noConsumers")} />
+              <GatewayRoutesCard apiId={id} />
             </DetailSplit>
           )}
 

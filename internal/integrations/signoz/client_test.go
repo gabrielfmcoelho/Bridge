@@ -33,6 +33,8 @@ func fakeCH(t *testing.T) (*httptest.Server, *[]string, *[]map[string]string) {
 		params = append(params, p)
 		const stats = `"count":10,"users":3,"errors":1,"p50":12.5,"p95":80,"p99":120.25`
 		switch {
+		case strings.Contains(q, "AS peer"):
+			io.WriteString(w, `{"data":[{"peer":"10.0.122.89","caller":"200.1.1.1","count":7,"ms":1700000000123,"paths":["/a","/b"]},{"peer":"10.0.122.25","caller":"10.0.122.25","count":2,"ms":1699999999000,"paths":["/c"]}]}`)
 		case strings.Contains(q, "GROUP BY t, k"):
 			io.WriteString(w, `{"data":[{"t":1699999200,"k":"servidores-painel",`+stats+`},{"t":1699999200,"k":"__outros__",`+stats+`}]}`)
 		case strings.Contains(q, "GROUP BY t"):
@@ -284,5 +286,31 @@ func TestRequestsServerError(t *testing.T) {
 	_, err := NewClient(srv.URL, "", "").Requests(context.Background(), Filter{PathPrefix: "/x"}, "1h", "route", false)
 	if err == nil || !strings.Contains(err.Error(), "500 Code: 60. Table does not exist") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestPeers(t *testing.T) {
+	c, queries, params := newTestClient(t)
+	ps, err := c.Peers(context.Background(), []string{"API.Example.com", "b.example"}, []string{"10.0.0.1", "10.0.0.2"}, "24h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, i := find(*queries, "AS peer")
+	if i < 0 || !strings.Contains(q, "GROUP BY peer, caller ORDER BY count DESC LIMIT 100") || !strings.Contains(q, "= 'traefik'") ||
+		!strings.Contains(q, "if(has(splitByChar(',', {via:String}), peer), ''") {
+		t.Fatalf("query = %q", q)
+	}
+	if got := (*params)[i]["param_via"]; got != "10.0.0.1,10.0.0.2" {
+		t.Errorf("param_via = %q", got)
+	}
+	if got := (*params)[i]["param_domains"]; got != "api.example.com,b.example" {
+		t.Errorf("param_domains = %q", got)
+	}
+	if len(ps) != 2 || ps[0].Peer != "10.0.122.89" || ps[0].Caller != "200.1.1.1" || ps[0].Count != 7 ||
+		!ps[0].LastSeen.Equal(time.UnixMilli(1700000000123)) || len(ps[0].Paths) != 2 || ps[1].Paths[0] != "/c" {
+		t.Fatalf("peers = %+v", ps)
+	}
+	if _, err := c.Peers(context.Background(), nil, nil, "24h"); err == nil {
+		t.Error("no domains must fail")
 	}
 }

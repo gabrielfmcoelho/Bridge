@@ -498,6 +498,112 @@ export interface WebRoute {
   status: "linked" | "no_service" | "not_scanned" | "unknown_host";
 }
 
+/** One APISIX route of a gateway host's latest scan (service.GatewayRoute). */
+export interface GatewayRoute {
+  id: string;
+  name?: string;
+  uris: string[];
+  /** As written; [] = answers on every host. */
+  hosts: string[];
+  plugins: string[];
+  /** Made by the gateway bootstrap; false = made by hand. */
+  managed: boolean;
+  disabled?: boolean;
+  targets: string[];
+  mode: "token" | "public" | "passthrough" | "keycloak";
+  /** Every host is a private address or an sslip.io name. */
+  internal: boolean;
+  /** The public path: shortest URI minus a trailing "/*". */
+  path: string;
+  api_id?: number;
+  api_name?: string;
+  /** The gateway host's web_routes rows for this route. */
+  links: WebRoute[];
+}
+
+/** One APISIX node as its host's latest scan saw it (service.Gateway). */
+export interface Gateway {
+  host_id: number;
+  host_slug: string;
+  host_name: string;
+  address: string;
+  scanned_at: string;
+  version?: string;
+  error?: string;
+  warnings?: string[];
+  unlinked?: number;
+  /** The node answered but its scan predates route reading: rescan it. */
+  needs_rescan: boolean;
+  routes: GatewayRoute[];
+}
+
+export interface APIRef {
+  id: number;
+  name: string;
+  base_url: string;
+}
+
+export interface GatewayGaps {
+  apis_not_behind: APIRef[];
+  routes_without_api: GatewayRoute[];
+  hand_made: GatewayRoute[];
+}
+
+/** Another way to reach a gateway backend than the gateway (service.Door). */
+export interface Door {
+  kind: "dns" | "proxy" | "catalog" | "origin";
+  /** Domain, proxy site name or URL host. */
+  name: string;
+  exposure: "public" | "internal" | "not_probed";
+  /** exposure === "public", whatever the kind. */
+  flagged: boolean;
+  dns_id?: number;
+  proxy_host_id?: number;
+  proxy_host_name?: string;
+  proxy_service_name?: string;
+  url?: string;
+}
+
+/** One (route, target service) pair with the doors around it (service.Backend). */
+export interface Backend {
+  route_id: string;
+  path: string;
+  mode: GatewayRoute["mode"];
+  target_host_id?: number;
+  target_service_id?: number;
+  target_service_name?: string;
+  /** Flagged first. */
+  doors: Door[];
+  reason?: "target_not_resolved";
+}
+
+/** A direct caller of a backend; host fields only when it is the one live host the viewer sees with that address (service.Caller). */
+export interface Caller {
+  addr: string;
+  count: number;
+  last_seen: string;
+  paths: string[];
+  host_id?: number;
+  host_slug?: string;
+  host_name?: string;
+}
+
+/** Who called one backend service, through a gateway or not (service.BackendTraffic). */
+export interface BackendTraffic {
+  route_id: string;
+  path: string;
+  target_service_id: number;
+  domains: string[];
+  /** Its host runs a traced Traefik and it has domains: else nothing can be counted. */
+  observed: boolean;
+  via_gateway: number;
+  direct: number;
+  /** Direct only, busiest first. */
+  callers: Caller[];
+  /** SigNoz hit its row limit: the counts are lower bounds. */
+  truncated?: boolean;
+}
+
 export interface GraphEdge {
   source: string;
   target: string;
