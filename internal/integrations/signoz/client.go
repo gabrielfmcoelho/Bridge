@@ -439,21 +439,26 @@ type Peer struct {
 	Paths    []string  `json:"paths"` // topK(3) of url.path
 }
 
+// PeersLimit is how many rows Peers returns at most; a full answer may be cut.
+const PeersLimit = 100
+
 // Peers groups the Traefik server spans of domains by direct peer and caller,
-// busiest first, at most 100.
-func (c *Client) Peers(ctx context.Context, domains []string, rng string) ([]Peer, error) {
+// busiest first, at most PeersLimit. Peers in via (the gateways' addresses)
+// get an empty caller, so each is one row however many end clients it relays.
+func (c *Client) Peers(ctx context.Context, domains, via []string, rng string) ([]Peer, error) {
 	s, err := c.scope(Filter{Domains: domains}, rng)
 	if err != nil {
 		return nil, err
 	}
+	s.params.Set("param_via", strings.Join(via, ","))
 	var rows []struct {
 		MS int64 `json:"ms"`
 		Peer
 	}
-	q := fmt.Sprintf(`SELECT attributes_string['client.address'] AS peer, %s AS caller, count() AS count,
+	q := fmt.Sprintf(`SELECT attributes_string['client.address'] AS peer, if(has(%s, peer), '', %s) AS caller, count() AS count,
 		toUnixTimestamp64Milli(max(timestamp)) AS ms, topK(3)(%s) AS paths
-		FROM %s WHERE %s GROUP BY peer, caller ORDER BY count DESC LIMIT 100`,
-		attrVisitorIP, attrTraefikPath, spansTable, s.where)
+		FROM %s WHERE %s GROUP BY peer, caller ORDER BY count DESC LIMIT %d`,
+		csvParam("via"), attrVisitorIP, attrTraefikPath, spansTable, s.where, PeersLimit)
 	if err := c.query(ctx, q, s.params, &rows); err != nil {
 		return nil, err
 	}

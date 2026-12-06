@@ -31453,6 +31453,10 @@ const docTemplate = `{
                 "target_service_id": {
                     "type": "integer"
                 },
+                "truncated": {
+                    "description": "SigNoz answered its row limit: the counts are lower bounds",
+                    "type": "boolean"
+                },
                 "via_gateway": {
                     "type": "integer"
                 }

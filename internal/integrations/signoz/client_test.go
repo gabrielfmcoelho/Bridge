@@ -291,13 +291,17 @@ func TestRequestsServerError(t *testing.T) {
 
 func TestPeers(t *testing.T) {
 	c, queries, params := newTestClient(t)
-	ps, err := c.Peers(context.Background(), []string{"API.Example.com", "b.example"}, "24h")
+	ps, err := c.Peers(context.Background(), []string{"API.Example.com", "b.example"}, []string{"10.0.0.1", "10.0.0.2"}, "24h")
 	if err != nil {
 		t.Fatal(err)
 	}
 	q, i := find(*queries, "AS peer")
-	if i < 0 || !strings.Contains(q, "GROUP BY peer, caller ORDER BY count DESC LIMIT 100") || !strings.Contains(q, "= 'traefik'") {
+	if i < 0 || !strings.Contains(q, "GROUP BY peer, caller ORDER BY count DESC LIMIT 100") || !strings.Contains(q, "= 'traefik'") ||
+		!strings.Contains(q, "if(has(splitByChar(',', {via:String}), peer), ''") {
 		t.Fatalf("query = %q", q)
+	}
+	if got := (*params)[i]["param_via"]; got != "10.0.0.1,10.0.0.2" {
+		t.Errorf("param_via = %q", got)
 	}
 	if got := (*params)[i]["param_domains"]; got != "api.example.com,b.example" {
 		t.Errorf("param_domains = %q", got)
@@ -306,7 +310,7 @@ func TestPeers(t *testing.T) {
 		!ps[0].LastSeen.Equal(time.UnixMilli(1700000000123)) || len(ps[0].Paths) != 2 || ps[1].Paths[0] != "/c" {
 		t.Fatalf("peers = %+v", ps)
 	}
-	if _, err := c.Peers(context.Background(), nil, "24h"); err == nil {
+	if _, err := c.Peers(context.Background(), nil, nil, "24h"); err == nil {
 		t.Error("no domains must fail")
 	}
 }

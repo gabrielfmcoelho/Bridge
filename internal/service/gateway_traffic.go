@@ -32,7 +32,8 @@ type BackendTraffic struct {
 	Observed        bool     `json:"observed"` // its host runs Traefik (visible to the caller) and it has domains
 	ViaGateway      int64    `json:"via_gateway"`
 	Direct          int64    `json:"direct"`
-	Callers         []Caller `json:"callers"` // direct only, by count desc
+	Callers         []Caller `json:"callers"`             // direct only, by count desc
+	Truncated       bool     `json:"truncated,omitempty"` // SigNoz answered its row limit: the counts are lower bounds
 }
 
 // LoadTraffic counts, per distinct target service of the gateways' routes, the
@@ -48,7 +49,11 @@ func LoadTraffic(ctx context.Context, db *sql.DB, sig *signoz.Client, gws []Gate
 		traefik[s.HostID] = true
 	}
 	gwAddr := map[string]bool{}
+	via := []string{}
 	for _, g := range gws {
+		if !gwAddr[g.Address] {
+			via = append(via, g.Address)
+		}
 		gwAddr[g.Address] = true
 	}
 	svcs := store.NewServiceRepo(db)
@@ -78,10 +83,11 @@ func LoadTraffic(ctx context.Context, db *sql.DB, sig *signoz.Client, gws []Gate
 					}
 				}
 				if bt.Observed = len(bt.Domains) > 0 && traefik[l.TargetHostID]; bt.Observed {
-					peers, err := sig.Peers(ctx, bt.Domains, rng)
+					peers, err := sig.Peers(ctx, bt.Domains, via, rng)
 					if err != nil {
 						return nil, err
 					}
+					bt.Truncated = len(peers) >= signoz.PeersLimit
 					byAddr := map[string]*Caller{}
 					for _, p := range peers {
 						if gwAddr[p.Peer] {
@@ -99,7 +105,7 @@ func LoadTraffic(ctx context.Context, db *sql.DB, sig *signoz.Client, gws []Gate
 							c.LastSeen = p.LastSeen
 						}
 						for _, path := range p.Paths {
-							if !slices.Contains(c.Paths, path) {
+							if len(c.Paths) < 3 && !slices.Contains(c.Paths, path) {
 								c.Paths = append(c.Paths, path)
 							}
 						}
@@ -134,6 +140,9 @@ func LoadTraffic(ctx context.Context, db *sql.DB, sig *signoz.Client, gws []Gate
 // resolveCaller finds the one live host whose hostname is addr, nil when there
 // are none, several, or the caller can't see it.
 func resolveCaller(ctx context.Context, db *sql.DB, hosts *store.HostRepo, addr string) (*Caller, error) {
+	if addr == "" {
+		return nil, nil
+	}
 	hs, err := hosts.LiveByHostname(ctx, addr)
 	if err != nil || len(hs) != 1 {
 		return nil, err

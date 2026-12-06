@@ -131,7 +131,7 @@ func TestGatewayTrafficUnavailable(t *testing.T) {
 		t.Errorf("viewer = %d, want 403", code)
 	}
 	code, obj := get(admin, "/api/gateway/bypass/traffic")
-	if code != http.StatusOK || obj["available"] != false || obj["reason"] != "not_configured" {
+	if code != http.StatusOK || obj["available"] != false || obj["reason"] != "not_configured" || obj["backends"] == nil {
 		t.Errorf("disabled = %d %v", code, obj)
 	}
 	if code, obj := get(admin, "/api/gateway/bypass"); code != http.StatusOK || len(obj["backends"].([]any)) != 1 {
