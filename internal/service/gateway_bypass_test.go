@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -55,12 +54,17 @@ func TestLoadBypass(t *testing.T) {
 	gw, h, legacy := mk("gw", "10.0.0.9"), mk("backend", "10.0.122.91"), mk("legacy", "10.0.0.20")
 	scan := `{"web_servers":[{"kind":"apisix","apisix":{"version":"3.13.0","route_list":[
 		{"id":"1","name":"gestor","uris":["/gestor","/gestor/*"],"hosts":["Gateway.sead.pi.gov.br"],"targets":["http://api-gestor.10.0.122.91.sslip.io:80"],"mode":"token"},
-		{"id":"2","name":"orphan","uris":["/orphan"],"hosts":["gateway.sead.pi.gov.br"],"targets":["http://10.9.9.9:80"],"mode":"token"}]}}]}`
+		{"id":"2","name":"orphan","uris":["/orphan"],"hosts":["gateway.sead.pi.gov.br"],"targets":["http://10.9.9.9:80"],"mode":"token"},
+		{"id":"3","name":"pub","uris":["/pub"],"hosts":["gateway.sead.pi.gov.br"],"targets":["https://pub.sead.pi.gov.br"],"mode":"token"}]}}]}`
 	if err := store.NewHostScanRepo(d.SQL).Create(ctx, gw.ID, scan); err != nil {
 		t.Fatal(err)
 	}
 	svc := &models.Service{Nickname: "gestor-api"}
 	if err := store.NewServiceRepo(d.SQL).Create(ctx, svc); err != nil {
+		t.Fatal(err)
+	}
+	svc2 := &models.Service{Nickname: "pub-api"}
+	if err := store.NewServiceRepo(d.SQL).Create(ctx, svc2); err != nil {
 		t.Fatal(err)
 	}
 	dnsRepo := store.NewDNSRepo(d.SQL)
@@ -87,16 +91,24 @@ func TestLoadBypass(t *testing.T) {
 	if err := store.NewServiceRepo(d.SQL).SetDNSLinks(ctx, svc.ID, ids); err != nil {
 		t.Fatal(err)
 	}
+	pubID := mkDNS("pub.sead.pi.gov.br", "200.23.153.236", false)
+	if err := store.NewServiceRepo(d.SQL).SetDNSLinks(ctx, svc2.ID, []int64{pubID}); err != nil {
+		t.Fatal(err)
+	}
+	mkDNS("semid.sead.pi.gov.br", "200.23.153.237", false) // a proxy row with no dns_id: found by name
+	mkDNS("catalogo.sead.pi.gov.br", "200.23.153.238", false)
 	reach := func(proxy, ns int64, name string, dns int64, target string) store.WebRoute {
 		return store.WebRoute{ProxyHostID: proxy, ServerName: name, DNSID: dns, Path: "/", Target: target, TargetAddr: "10.0.122.91", TargetPort: 80, TargetHostID: h.ID, TargetServiceID: svc.ID}
 	}
+	toS2 := store.WebRoute{ProxyHostID: gw.ID, ServerName: "gateway.sead.pi.gov.br", Path: "/pub", Target: "10.0.122.91:81", TargetAddr: "10.0.122.91", TargetPort: 81, TargetHostID: h.ID, TargetServiceID: svc2.ID}
 	wr := store.NewWebRouteRepo(d.SQL)
 	for _, c := range []struct {
 		host int64
 		rs   []store.WebRoute
 	}{
-		{gw.ID, []store.WebRoute{{ProxyHostID: gw.ID, ServerName: "gateway.sead.pi.gov.br", Path: "/gestor", Target: "10.0.122.91:80", TargetAddr: "10.0.122.91", TargetPort: 80, TargetHostID: h.ID, TargetServiceID: svc.ID}}},
-		{legacy.ID, []store.WebRoute{reach(legacy.ID, 0, "legado.sead.pi.gov.br", legadoID, "10.0.122.91:80")}},
+		{gw.ID, []store.WebRoute{{ProxyHostID: gw.ID, ServerName: "gateway.sead.pi.gov.br", Path: "/gestor", Target: "10.0.122.91:80", TargetAddr: "10.0.122.91", TargetPort: 80, TargetHostID: h.ID, TargetServiceID: svc.ID}, toS2}},
+		{legacy.ID, []store.WebRoute{reach(legacy.ID, 0, "legado.sead.pi.gov.br", legadoID, "10.0.122.91:80"),
+			reach(legacy.ID, 0, "semid.sead.pi.gov.br", 0, "10.0.122.91:80")}},
 		{h.ID, []store.WebRoute{reach(h.ID, 0, "api-gestor.10.0.122.91.sslip.io", 0, "svc:80")}},
 	} {
 		if err := wr.ReplaceForHost(ctx, c.host, nil, c.rs); err != nil {
@@ -104,12 +116,24 @@ func TestLoadBypass(t *testing.T) {
 		}
 	}
 
+	var owner int64
+	if err := d.SQL.QueryRow(`INSERT INTO users (username, password_hash, role) VALUES ('u','x','admin') RETURNING id`).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	api := &models.APICatalog{OwnerUserID: owner, CreatedBy: owner, Name: "Gestor", SourceType: models.APICatalogSourceManual, Origem: models.APIOrigemPropria, BaseURL: "https://gateway.sead.pi.gov.br/gestor"}
+	if err := store.NewAPICatalogRepo(d.SQL).Create(ctx, api, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.NewAPICatalogRepo(d.SQL).SetURLs(ctx, api.ID, []models.APICatalogURL{{Label: "direct", URL: "https://catalogo.sead.pi.gov.br/gestor"}}); err != nil {
+		t.Fatal(err)
+	}
+
 	gws, apis, err := LoadGateways(ctx, d.SQL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	bs, err := LoadBypass(ctx, d.SQL, gws, apis)
-	if err != nil || len(bs) != 2 {
+	if err != nil || len(bs) != 3 {
 		t.Fatalf("backends = %+v err = %v", bs, err)
 	}
 	b := bs[0]
@@ -130,25 +154,27 @@ func TestLoadBypass(t *testing.T) {
 		{key{"dns", "gestor.sead.pi.gov.br"}, "public", true},
 		{key{"proxy", "legado.sead.pi.gov.br"}, "public", true},
 		{key{"proxy", "api-gestor.10.0.122.91.sslip.io"}, "internal", false},
+		{key{"proxy", "semid.sead.pi.gov.br"}, "public", true},
+		{key{"catalog", "catalogo.sead.pi.gov.br"}, "public", true},
 	} {
 		dr, ok := got[c.k]
 		if !ok || dr.Exposure != c.exposure || dr.Flagged != c.flagged {
 			t.Errorf("door %v = %+v (found %v), want %s flagged=%v", c.k, dr, ok, c.exposure, c.flagged)
 		}
 	}
-	if _, ok := got[key{"dns", "gateway.sead.pi.gov.br"}]; ok || len(b.Doors) != 4 {
+	if _, ok := got[key{"dns", "gateway.sead.pi.gov.br"}]; ok || len(b.Doors) != 6 {
 		t.Errorf("doors = %+v, want 4 and none for the gateway's own name", b.Doors)
 	}
 	if p := got[key{"proxy", "legado.sead.pi.gov.br"}]; p.ProxyHostID != legacy.ID || p.DNSID != legadoID {
 		t.Errorf("proxy door = %+v", p)
 	}
-	if !b.Doors[0].Flagged || !b.Doors[1].Flagged || b.Doors[2].Flagged || b.Doors[3].Flagged {
+	if !b.Doors[0].Flagged || !b.Doors[1].Flagged || !b.Doors[2].Flagged || !b.Doors[3].Flagged || b.Doors[4].Flagged || b.Doors[5].Flagged {
 		t.Errorf("flagged doors must come first: %+v", b.Doors)
+	}
+	if p := bs[2]; p.RouteID != "3" || p.TargetServiceID != svc2.ID || len(p.Doors) != 1 || p.Doors[0].Kind != "origin" || !p.Doors[0].Flagged {
+		t.Errorf("public origin backend = %+v, want one flagged origin door", p)
 	}
 	if o := bs[1]; o.RouteID != "2" || o.Reason != "target_not_resolved" || o.Doors == nil || len(o.Doors) != 0 {
 		t.Errorf("backend 1 = %+v", o)
-	}
-	if j, _ := json.Marshal(bs[1]); !json.Valid(j) {
-		t.Error("bad json")
 	}
 }

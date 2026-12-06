@@ -70,3 +70,35 @@ func TestDNSRepo_EntidadeScope(t *testing.T) {
 		t.Fatalf("unscoped List = %d rows, %v; want 2", len(got), err)
 	}
 }
+
+func TestDNSRepo_GetByDomain(t *testing.T) {
+	bg := context.Background()
+	d := openDB(t)
+	repo := store.NewDNSRepo(d.SQL)
+	sga := entidadeID(t, d, "sga")
+	var mine, other, gone int64
+	for dom, id := range map[string]*int64{"Mine.Example": &mine, "other.example": &other, "gone.example": &gone} {
+		if err := d.SQL.QueryRow(`INSERT INTO dns_records (domain) VALUES (?) RETURNING id`, dom).Scan(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	grants := models.AssetGrants{CreatorEntidadeID: &sga}
+	for _, id := range []int64{mine, gone} {
+		if err := store.NewAssetEntidadeRepo(d.SQL).Replace(bg, d.SQL, store.AssetDNS, id, grants); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.Delete(bg, gone); err != nil {
+		t.Fatal(err)
+	}
+	scoped := store.WithScope(bg, store.Scope{EntidadeIDs: []int64{sga}})
+	if got, err := repo.GetByDomain(scoped, "mine.EXAMPLE"); err != nil || got == nil || got.ID != mine {
+		t.Errorf("case-insensitive = %+v, %v; want %d", got, err, mine)
+	}
+	if got, err := repo.GetByDomain(scoped, "other.example"); got != nil || err != nil {
+		t.Errorf("invisible = %+v, %v; want nil", got, err)
+	}
+	if got, err := repo.GetByDomain(scoped, "gone.example"); got != nil || err != nil {
+		t.Errorf("trashed = %+v, %v; want nil", got, err)
+	}
+}

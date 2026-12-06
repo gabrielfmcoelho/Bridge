@@ -18,7 +18,7 @@ type Door struct {
 	Kind             string `json:"kind"`     // "dns" | "proxy" | "catalog" | "origin"
 	Name             string `json:"name"`     // domain, proxy site name or URL host
 	Exposure         string `json:"exposure"` // "public" | "internal" | "not_probed"
-	Flagged          bool   `json:"flagged"`  // Exposure == "public" && Kind != "origin"
+	Flagged          bool   `json:"flagged"`  // Exposure == "public", whatever the kind
 	DNSID            int64  `json:"dns_id,omitempty"`
 	ProxyHostID      int64  `json:"proxy_host_id,omitempty"`
 	ProxyHostName    string `json:"proxy_host_name,omitempty"`
@@ -74,9 +74,9 @@ func bypassHost(raw string) string {
 }
 
 // LoadBypass lists, for each service a gateway route reaches, the other doors
-// to it and flags the public ones. Every record, host and service it names is
-// one the caller sees: the repos filter, and a door whose record is hidden is
-// not listed.
+// to it and flags the public ones. Every repo read filters by visibility, so a
+// hidden record is never read; a door that points at one stays listed, judged
+// by its name alone (dropping it would reveal the hidden record).
 func LoadBypass(ctx context.Context, db *sql.DB, gws []Gateway, apis []models.APICatalog) ([]Backend, error) {
 	dnsRepo, svcRepo, wr := store.NewDNSRepo(db), store.NewServiceRepo(db), store.NewWebRouteRepo(db)
 	apiByID := map[int64]models.APICatalog{}
@@ -84,8 +84,10 @@ func LoadBypass(ctx context.Context, db *sql.DB, gws []Gateway, apis []models.AP
 		apiByID[a.ID] = a
 	}
 	out := []Backend{}
+	own := map[string]bool{}    // every gateway's own names
+	gwHosts := map[int64]bool{} // and hosts: their rows are the gateways, not doors
 	for _, g := range gws {
-		own := map[string]bool{} // the gateway's own names
+		gwHosts[g.HostID] = true
 		for _, r := range g.Routes {
 			for _, h := range r.Hosts {
 				own[strings.ToLower(h)] = true
@@ -94,6 +96,10 @@ func LoadBypass(ctx context.Context, db *sql.DB, gws []Gateway, apis []models.AP
 				}
 			}
 		}
+	}
+	c := &bypassCache{dns: dnsRepo, svc: svcRepo, wr: wr, in: map[int64][]store.WebRouteView{}, outb: map[int64][]store.WebRouteView{},
+		ids: map[int64][]int64{}, recs: map[int64]*models.DNSRecord{}}
+	for _, g := range gws {
 		for _, r := range g.Routes {
 			seen := map[int64]bool{}
 			var bs []Backend
@@ -105,7 +111,7 @@ func LoadBypass(ctx context.Context, db *sql.DB, gws []Gateway, apis []models.AP
 				b := Backend{RouteID: r.ID, Path: r.Path, Mode: r.Mode, TargetHostID: l.TargetHostID,
 					TargetServiceID: l.TargetServiceID, TargetServiceName: l.TargetServiceName, Doors: []Door{}}
 				var err error
-				if b.Doors, err = bypassDoors(ctx, dnsRepo, svcRepo, wr, g, r, apiByID[r.APIID], b, own); err != nil {
+				if b.Doors, err = bypassDoors(ctx, c, gwHosts, r, apiByID[r.APIID], b, own); err != nil {
 					return nil, err
 				}
 				bs = append(bs, b)
@@ -119,8 +125,55 @@ func LoadBypass(ctx context.Context, db *sql.DB, gws []Gateway, apis []models.AP
 	return out, nil
 }
 
-func bypassDoors(ctx context.Context, dnsRepo *store.DNSRepo, svcRepo *store.ServiceRepo, wr *store.WebRouteRepo,
-	g Gateway, r GatewayRoute, api models.APICatalog, b Backend, own map[string]bool) ([]Door, error) {
+// bypassCache memoises reads within one LoadBypass call: routes share targets.
+type bypassCache struct {
+	dns      *store.DNSRepo
+	svc      *store.ServiceRepo
+	wr       *store.WebRouteRepo
+	in, outb map[int64][]store.WebRouteView
+	ids      map[int64][]int64
+	recs     map[int64]*models.DNSRecord
+}
+
+func (c *bypassCache) dnsIDs(ctx context.Context, svc int64) ([]int64, error) {
+	if v, ok := c.ids[svc]; ok {
+		return v, nil
+	}
+	v, err := c.svc.DNSIDs(ctx, svc)
+	if err == nil {
+		c.ids[svc] = v
+	}
+	return v, err
+}
+
+func (c *bypassCache) record(ctx context.Context, id int64) (*models.DNSRecord, error) {
+	if v, ok := c.recs[id]; ok {
+		return v, nil
+	}
+	v, err := c.dns.Get(ctx, id)
+	if err == nil {
+		c.recs[id] = v
+	}
+	return v, err
+}
+
+func (c *bypassCache) routes(ctx context.Context, host int64) ([]store.WebRouteView, error) {
+	if v, ok := c.in[host]; ok {
+		return append(append([]store.WebRouteView{}, v...), c.outb[host]...), nil
+	}
+	in, err := c.wr.Inbound(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	outb, err := c.wr.Outbound(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	c.in[host], c.outb[host] = in, outb
+	return append(append([]store.WebRouteView{}, in...), outb...), nil
+}
+
+func bypassDoors(ctx context.Context, c *bypassCache, gwHosts map[int64]bool, r GatewayRoute, api models.APICatalog, b Backend, own map[string]bool) ([]Door, error) {
 	origins := map[string]bool{}
 	for _, t := range r.Targets {
 		if h := bypassHost(t); h != "" {
@@ -132,16 +185,16 @@ func bypassDoors(ctx context.Context, dnsRepo *store.DNSRepo, svcRepo *store.Ser
 		if own[strings.ToLower(d.Name)] || slices.ContainsFunc(doors, func(x Door) bool { return x.Kind == d.Kind && x.Name == d.Name }) {
 			return
 		}
-		d.Flagged = d.Exposure == "public" && d.Kind != "origin"
+		d.Flagged = d.Exposure == "public"
 		doors = append(doors, d)
 	}
 
-	ids, err := svcRepo.DNSIDs(ctx, b.TargetServiceID)
+	ids, err := c.dnsIDs(ctx, b.TargetServiceID)
 	if err != nil {
 		return nil, err
 	}
 	for _, id := range ids {
-		rec, err := dnsRepo.Get(ctx, id)
+		rec, err := c.record(ctx, id)
 		if err != nil {
 			return nil, err
 		}
@@ -157,32 +210,29 @@ func bypassDoors(ctx context.Context, dnsRepo *store.DNSRepo, svcRepo *store.Ser
 	}
 
 	if b.TargetHostID != 0 {
-		in, err := wr.Inbound(ctx, b.TargetHostID)
+		rows, err := c.routes(ctx, b.TargetHostID)
 		if err != nil {
 			return nil, err
 		}
-		outb, err := wr.Outbound(ctx, b.TargetHostID)
-		if err != nil {
-			return nil, err
-		}
-		for _, l := range append(in, outb...) {
-			if l.TargetServiceID != b.TargetServiceID || l.ProxyHostID == g.HostID {
+		for _, l := range rows {
+			if l.TargetServiceID != b.TargetServiceID || gwHosts[l.ProxyHostID] {
 				continue
 			}
 			name := l.ServerName
 			if name == "" {
 				name = l.ProxyHostName
 			}
-			exposure := doorExposure(name, nil)
+			var rec *models.DNSRecord
+			var err error
 			if l.DNSID != 0 {
-				rec, err := dnsRepo.Get(ctx, l.DNSID)
-				if err != nil {
-					return nil, err
-				}
-				if rec != nil {
-					exposure = doorExposure(name, rec)
-				}
+				rec, err = c.record(ctx, l.DNSID)
+			} else if l.ServerName != "" {
+				rec, err = c.dns.GetByDomain(ctx, l.ServerName)
 			}
+			if err != nil {
+				return nil, err
+			}
+			exposure := doorExposure(name, rec)
 			add(Door{Kind: "proxy", Name: name, Exposure: exposure, DNSID: l.DNSID, ProxyHostID: l.ProxyHostID,
 				ProxyHostName: l.ProxyHostName, ProxyServiceName: l.ProxyServiceName})
 		}
@@ -193,7 +243,7 @@ func bypassDoors(ctx context.Context, dnsRepo *store.DNSRepo, svcRepo *store.Ser
 		if raw == "" || host == "" || own[host] {
 			continue
 		}
-		rec, err := dnsRepo.GetByDomain(ctx, host)
+		rec, err := c.dns.GetByDomain(ctx, host)
 		if err != nil {
 			return nil, err
 		}
