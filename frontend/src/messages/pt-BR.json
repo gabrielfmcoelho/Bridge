@@ -50,7 +50,8 @@
     "canvas": "Quadros de ideias",
     "home": "Início",
     "vulnerabilities": "Vulnerabilidades",
-    "databases": "Bancos de dados"
+    "databases": "Bancos de dados",
+    "gateway": "Gateway de APIs"
   },
   "atlas": {
     "apis": {
@@ -5059,5 +5060,62 @@
       "moreInstalls": "+{count} outras — refine com a busca"
     },
     "sourceInventory": "Inventário"
+  },
+  "gateway": {
+    "title": "Gateway de APIs",
+    "subtitle": "Rotas do APISIX como o último scan do host do gateway as leu, e onde o gateway e o catálogo de APIs divergem.",
+    "routes": "Rotas",
+    "empty": "Nenhum gateway visível",
+    "emptyHint": "Nenhum nó APISIX foi encontrado nos últimos scans dos hosts que você vê.",
+    "error": "O gateway não pôde ser lido no último scan: {error}",
+    "needsRescan": "Este scan é anterior à leitura das rotas. Escaneie o host de novo para ler rotas e modos.",
+    "unlinked": "{count} rotas apontam para um upstream que o scan não conseguiu ler.",
+    "routesUnread": "As rotas não foram lidas no último scan.",
+    "noRoutes": "O gateway não tem rotas.",
+    "col": {
+      "path": "Caminho",
+      "mode": "Modo",
+      "exposure": "Exposição",
+      "origin": "Origem",
+      "targets": "Destinos",
+      "api": "API",
+      "link": "Vínculo"
+    },
+    "mode": {
+      "token": "Com token",
+      "public": "Pública",
+      "passthrough": "Repasse",
+      "keycloak": "Keycloak"
+    },
+    "exposure": {
+      "internal": "Interna",
+      "public": "Pública",
+      "all_hosts": "Qualquer host"
+    },
+    "managed": "Gerenciada",
+    "handMade": "Manual",
+    "disabled": "Desativada",
+    "link": {
+      "linked": "Vinculada",
+      "no_service": "Sem serviço na porta",
+      "not_scanned": "Host não escaneado",
+      "unknown_host": "Host desconhecido"
+    },
+    "hosts": "Hosts",
+    "plugins": "Plugins",
+    "gaps": {
+      "title": "Lacunas",
+      "unreliable": "As rotas do gateway não puderam ser lidas no último scan; esta lista pode estar incompleta: uma API atrás do gateway pode aparecer aqui.",
+      "noGateway": "Nenhum gateway está visível, então toda API aparece como fora dele.",
+      "apisNotBehind": "APIs fora do gateway",
+      "apisNotBehindHint": "APIs do catálogo (não externas) que nenhuma rota do gateway atende.",
+      "apisNotBehindEmpty": "Toda API do catálogo está atrás do gateway.",
+      "withoutApi": "Rotas sem API no catálogo",
+      "withoutApiHint": "Rotas com token ou de repasse que não correspondem a nenhuma API do catálogo.",
+      "withoutApiEmpty": "Toda rota corresponde a uma API do catálogo.",
+      "handMade": "Rotas manuais",
+      "handMadeHint": "Rotas não criadas pelo bootstrap do gateway.",
+      "handMadeEmpty": "Nenhuma rota manual."
+    }
   }
 }

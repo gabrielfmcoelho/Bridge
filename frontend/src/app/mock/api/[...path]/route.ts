@@ -15,6 +15,7 @@ import { extractJSON, coerceToSchema, coercePriority } from "@/lib/aiDraft";
 import type {
   Offering, ServiceRequest, RequestEvent, RequestStatus, CatalogHit, AssetGrantsInput,
   Host, Service, DNSRecord, DNSProxyAlias, Project, ApiCatalog, ExternalTool, Database, OSUpdateRun, OSUpdateResult, ReleaseReport, RiskWarning, WebRoute,
+  Gateway, GatewayRoute, GatewayGaps,
   VulnFinding, DependencyDetail, DependencyGroup,
   ShareBundleView, ShareBundleAccessEntry, ShareFile, ShareSubmission, SubmissionReceipt, SubmissionStatus,
   ShareItemInput, IssuesSelector, BundleBacklog, BundleTopology,
@@ -78,6 +79,46 @@ function mockWebRoutes(): WebRoute[] {
     row("/metrics", "http://10.0.0.18:9090", 9090, "no_service", 3),
     row("/relatorios", "10.0.0.16:8180", 8180, "not_scanned", 4),
   ];
+}
+
+// The SEAD gateway as its latest scan reads it: a token route fronting the
+// Gestor API, its public openapi.json, a passthrough, a hand-made route with no
+// hosts and Keycloak's token endpoint, one link status each.
+function mockGateways(): Gateway[] {
+  const gw = db.hosts.find((h) => h.id === 6);
+  if (!gw) return [];
+  const api = db.apiCatalogs.find((a) => a.id === 3);
+  const link = (serverName: string, path: string, target: string, status: WebRoute["status"], hostId?: number, serviceId?: number): WebRoute => {
+    const h = db.hosts.find((x) => x.id === hostId);
+    const s = db.services.find((x) => x.id === serviceId);
+    const [addr, port] = target.replace(/^\w+:\/\//, "").split(":");
+    return {
+      proxy_host_id: gw.id, proxy_host_slug: gw.oficial_slug, proxy_host_name: gw.nickname, server_name: serverName, path, target,
+      target_addr: addr, target_port: Number(port), target_host_id: h?.id, target_host_slug: h?.oficial_slug, target_host_name: h?.nickname,
+      target_service_id: s?.id, target_service_name: s?.nickname, status,
+    };
+  };
+  const route = (o: Partial<GatewayRoute> & Pick<GatewayRoute, "id" | "uris" | "path" | "mode" | "targets">): GatewayRoute => ({
+    hosts: ["api.sead.pi.gov.br"], plugins: [], managed: true, internal: false, links: [], ...o,
+  });
+  const gestor = "http://api-gestor.10.0.122.91.sslip.io:80";
+  return [{
+    host_id: gw.id, host_slug: gw.oficial_slug, host_name: gw.nickname, address: gw.hostname,
+    scanned_at: new Date(Date.now() - 3 * 3_600_000).toISOString(), version: "3.13.0", needs_rescan: false,
+    routes: [
+      route({ id: "gestor", name: "gestor", uris: ["/gestor", "/gestor/*"], path: "/gestor", mode: "token", targets: [gestor],
+        plugins: ["openid-connect", "proxy-rewrite"], api_id: api?.id, api_name: api?.name,
+        links: [link("api.sead.pi.gov.br", "/gestor/*", gestor, "linked", 5, 3)] }),
+      route({ id: "gestor-openapi", uris: ["/gestor/openapi.json"], path: "/gestor/openapi.json", mode: "public", targets: [gestor],
+        plugins: ["proxy-rewrite"], links: [link("api.sead.pi.gov.br", "/gestor/openapi.json", gestor, "linked", 5, 3)] }),
+      route({ id: "bridge", name: "bridge", uris: ["/bridge/*"], path: "/bridge", mode: "passthrough", targets: ["http://10.0.122.95:8080"],
+        plugins: ["proxy-rewrite"], links: [link("api.sead.pi.gov.br", "/bridge/*", "http://10.0.122.95:8080", "no_service", 4)] }),
+      route({ id: "512779934476911347", uris: ["/legado/*"], path: "/legado", mode: "passthrough", hosts: [], managed: false,
+        targets: ["http://10.0.0.99:8080"], links: [link("", "/legado/*", "http://10.0.0.99:8080", "unknown_host")] }),
+      route({ id: "realm-token", name: "realm-token", uris: ["/realms/apis/protocol/openid-connect/token"], hosts: ["10.0.122.89"], internal: true,
+        path: "/realms/apis/protocol/openid-connect/token", mode: "keycloak", targets: ["http://keycloak:8080"], plugins: ["limit-count"] }),
+    ],
+  }];
 }
 
 const mockProfiles = new Map<number, { include?: string[]; exclude?: string[] }>();
@@ -1354,6 +1395,24 @@ async function dispatch(method: string, request: NextRequest, segs: string[]): P
       }
     }
     return notFound("database not found");
+  }
+  // ── Atlas gateway (service.LoadGateways / service.Gaps) ─────────────
+  if (method === "GET" && p === "gateway") return json({ gateways: mockGateways() });
+  if (method === "GET" && p === "gateway/gaps") {
+    const routes = mockGateways().flatMap((g) => g.routes);
+    const gaps: GatewayGaps = {
+      apis_not_behind: db.apiCatalogs.filter((a) => a.origem !== "externa" && !routes.some((r) => r.api_id === a.id))
+        .map((a) => ({ id: a.id, name: a.name, base_url: a.base_url ?? "" })),
+      routes_without_api: routes.filter((r) => !r.api_id && r.mode !== "public" && r.mode !== "keycloak"),
+      hand_made: routes.filter((r) => !r.managed),
+    };
+    return json(gaps);
+  }
+  if (method === "GET" && p === "gateway/routes") {
+    const id = Number(qs.get("api_id"));
+    if (!id) return json({ error: "api_id is required" }, 400);
+    if (!db.apiCatalogs.some((a) => a.id === id)) return notFound("not found");
+    return json(paginate(mockGateways().flatMap((g) => g.routes).filter((r) => r.api_id === id), qs.get("page"), qs.get("per_page")));
   }
   if (method === "GET" && p === "api-catalog") {
     const svc = Number(qs.get("service_id")), proj = Number(qs.get("project_id"));

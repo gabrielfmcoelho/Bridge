@@ -75,7 +75,8 @@ function users(): User[] {
   return [
     // Two memberships on purpose: exercises the requester step's entity picker
     // and the "above sees all that below sees" union in toActor().
-    mk(1, "Ana Clara Exemplo", "ana.exemplo", "editor", SGA, "SGA", "sga", [SGI, "SGI", "sgi"]),
+    // gateway.view: the one permission code the persona holds, so Atlas › Gateway shows in the nav.
+    { ...mk(1, "Ana Clara Exemplo", "ana.exemplo", "editor", SGA, "SGA", "sga", [SGI, "SGI", "sgi"]), permissions: ["gateway.view"] },
     mk(2, "Bruno Exemplo Lima", "bruno.exemplo", "viewer", SGP, "SGP", "sgp"),
     mk(3, "Carla Exemplo Souza", "carla.exemplo", "editor", ETIPI, "ETIPI", "etipi"),
     mk(4, "Davi Exemplo Rocha", "davi.exemplo", "editor", GOVPI, "GovPI", "govpi"),
@@ -175,6 +176,12 @@ function hosts(): Host[] {
       description: "Hospeda a API e o worker do sistema de chamados da SGI.",
       setor_responsavel: "SGI", responsavel_interno: "Heitor Exemplo Castro",
       contato_responsavel_interno: "heitor.exemplo@sead.pi.gov.br",
+    }),
+    // The SEAD API gateway (APISIX): Atlas › Gateway reads its latest scan.
+    mkHost({
+      id: 6, nickname: "SAPASP-BI0102", oficial_slug: "sapasp-bi0102",
+      hostname: "10.0.122.89",
+      description: "Gateway de APIs (APISIX) e Keycloak do realm apis.",
     }),
   ];
 }
@@ -311,6 +318,7 @@ function apiCatalogs(): ApiCatalog[] {
   return [
     mk({ id: 1, project_ids: [1], name: "API do Portal do Servidor", title: "Portal do Servidor API", description: "Endpoints REST usados pelo frontend do Portal do Servidor.", version_label: "v1.3.0" }),
     mk({ id: 2, name: "API de Chamados SGI", title: "Chamados SGI API", description: "Integração de abertura e consulta de chamados técnicos.", version_label: "v2.0.0" }),
+    mk({ id: 3, name: "Gestor", title: "Gestor API", description: "API do Gestor de projetos da SEAD, publicada no gateway.", base_url: "https://api.sead.pi.gov.br/gestor", key_management: "keycloak" }),
   ];
 }
 
