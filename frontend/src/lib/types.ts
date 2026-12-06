@@ -498,6 +498,57 @@ export interface WebRoute {
   status: "linked" | "no_service" | "not_scanned" | "unknown_host";
 }
 
+/** One APISIX route of a gateway host's latest scan (service.GatewayRoute). */
+export interface GatewayRoute {
+  id: string;
+  name?: string;
+  uris: string[];
+  /** As written; [] = answers on every host. */
+  hosts: string[];
+  plugins: string[];
+  /** Made by the gateway bootstrap; false = made by hand. */
+  managed: boolean;
+  disabled?: boolean;
+  targets: string[];
+  mode: "token" | "public" | "passthrough" | "keycloak";
+  /** Every host is a private address or an sslip.io name. */
+  internal: boolean;
+  /** The public path: shortest URI minus a trailing "/*". */
+  path: string;
+  api_id?: number;
+  api_name?: string;
+  /** The gateway host's web_routes rows for this route. */
+  links: WebRoute[];
+}
+
+/** One APISIX node as its host's latest scan saw it (service.Gateway). */
+export interface Gateway {
+  host_id: number;
+  host_slug: string;
+  host_name: string;
+  address: string;
+  scanned_at: string;
+  version?: string;
+  error?: string;
+  warnings?: string[];
+  unlinked?: number;
+  /** The node answered but its scan predates route reading: rescan it. */
+  needs_rescan: boolean;
+  routes: GatewayRoute[];
+}
+
+export interface APIRef {
+  id: number;
+  name: string;
+  base_url: string;
+}
+
+export interface GatewayGaps {
+  apis_not_behind: APIRef[];
+  routes_without_api: GatewayRoute[];
+  hand_made: GatewayRoute[];
+}
+
 export interface GraphEdge {
   source: string;
   target: string;

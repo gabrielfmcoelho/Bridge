@@ -12,10 +12,12 @@ import (
 // apisix/ directory — is asked its Control API on localhost (the address is
 // read from the generated nginx.conf; it needs no key, unlike the Admin API,
 // whose key sits in conf/config.yaml and is never read). resty, which every
-// APISIX ships, fetches and keeps only where each route goes: a route's
-// plugin config can hold secrets (client secrets, keys), so it never leaves
-// the VM. Output: "@prefix", "@version", then "@routes|@upstreams|@services
-// <json>", or "@error …". Images without ps are read through /proc.
+// APISIX ships, fetches and keeps only where each route goes, its id and name,
+// the names of its plugins and whether its managed-by label says
+// gateway-bootstrap: a route's plugin config can hold secrets (client
+// secrets, keys, Lua bodies), so it never leaves the VM. Output: "@prefix",
+// "@version", then "@routes|@upstreams|@services <json>", or "@error …".
+// Images without ps are read through /proc.
 //
 // The three lists are fetched at once, 2 s each: a container gets 6 s for the
 // whole web probe, and on the SEAD gateway the upstream list did not come
@@ -54,9 +56,17 @@ local function up(u)
   end
   return { id = u.id, nodes = nodes, scheme = u.scheme, pass_host = u.pass_host, upstream_host = u.upstream_host }
 end
+local function keys(t)
+  local out = {}
+  if type(t) == "table" then for k in pairs(t) do out[#out + 1] = tostring(k) end end
+  table.sort(out)
+  return out
+end
 local function route(v)
   return { id = v.id, uri = v.uri, uris = v.uris, host = v.host, hosts = v.hosts, status = v.status,
-    upstream = up(v.upstream), upstream_id = v.upstream_id, service_id = v.service_id }
+    upstream = up(v.upstream), upstream_id = v.upstream_id, service_id = v.service_id,
+    name = v.name, plugin_names = keys(v.plugins),
+    managed = type(v.labels) == "table" and v.labels["managed-by"] == "gateway-bootstrap" }
 end
 local function service(v)
   return { id = v.id, hosts = v.hosts, upstream = up(v.upstream), upstream_id = v.upstream_id }
@@ -127,6 +137,23 @@ type APISIXNode struct {
 	// became no site. Warnings is what the Control API refused or didn't answer.
 	Unlinked int      `json:"unlinked,omitempty"`
 	Warnings []string `json:"warnings,omitempty"`
+	// RouteList is one entry per route in Control API order, disabled ones
+	// included; [] for a readable node with no route, absent in older scans.
+	RouteList []APISIXRoute `json:"route_list"`
+}
+
+// APISIXRoute is one route as the gateway page shows it. Plugins are names only.
+type APISIXRoute struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name,omitempty"`
+	URIs     []string `json:"uris"`
+	Hosts    []string `json:"hosts"`   // as written; [] = answers on every host
+	Plugins  []string `json:"plugins"` // sorted names
+	Managed  bool     `json:"managed"` // labels["managed-by"] == "gateway-bootstrap"
+	Disabled bool     `json:"disabled,omitempty"`
+	Targets  []string `json:"targets"` // apisixUpstream.targets() of its upstream; [] when none
+	Mode     string   `json:"mode"`
+	Internal bool     `json:"internal"`
 }
 
 // apisixID reads an id APISIX writes as a string or a number.
@@ -212,14 +239,18 @@ func (u *apisixUpstream) targets() []string {
 }
 
 type apisixRoute struct {
-	URI        string           `json:"uri"`
-	URIs       kongList[string] `json:"uris"`
-	Host       string           `json:"host"`
-	Hosts      kongList[string] `json:"hosts"`
-	Status     *int             `json:"status"` // 0 = disabled
-	Upstream   *apisixUpstream  `json:"upstream"`
-	UpstreamID apisixID         `json:"upstream_id"`
-	ServiceID  apisixID         `json:"service_id"`
+	ID          apisixID         `json:"id"`
+	Name        string           `json:"name"`
+	PluginNames kongList[string] `json:"plugin_names"`
+	Managed     bool             `json:"managed"`
+	URI         string           `json:"uri"`
+	URIs        kongList[string] `json:"uris"`
+	Host        string           `json:"host"`
+	Hosts       kongList[string] `json:"hosts"`
+	Status      *int             `json:"status"` // 0 = disabled
+	Upstream    *apisixUpstream  `json:"upstream"`
+	UpstreamID  apisixID         `json:"upstream_id"`
+	ServiceID   apisixID         `json:"service_id"`
 }
 
 type apisixService struct {
@@ -295,7 +326,65 @@ func apisixServer(prefix, nodeErr string, raw map[string]string) WebServer {
 	}
 	node.Routes, node.Upstreams = len(routes), len(ups)
 	ws.Sites, node.Unlinked = apisixSites(routes, upstreams, services)
+	node.RouteList = apisixRouteList(routes, upstreams, services)
+	setAPISIXModes(node.RouteList)
 	return ws
+}
+
+// resolveUpstream finds where a route forwards: its own upstream, the one it
+// names, or its service's. The service is returned too (nil when none).
+func resolveUpstream(r apisixRoute, upstreams map[apisixID]*apisixUpstream, services map[apisixID]*apisixService) (*apisixUpstream, *apisixService) {
+	svc := services[r.ServiceID]
+	up := r.Upstream
+	if up == nil && r.UpstreamID != "" {
+		up = upstreams[r.UpstreamID]
+	}
+	if up == nil && svc != nil {
+		if up = svc.Upstream; up == nil {
+			up = upstreams[svc.UpstreamID]
+		}
+	}
+	return up, svc
+}
+
+// routeHosts is a route's hosts as written (host, then hosts), else its
+// service's; empty when it answers on every host.
+func routeHosts(r apisixRoute, svc *apisixService) []string {
+	hosts := []string(r.Hosts)
+	if r.Host != "" {
+		hosts = append([]string{r.Host}, hosts...)
+	}
+	if len(hosts) == 0 && svc != nil {
+		hosts = svc.Hosts
+	}
+	return hosts
+}
+
+// routeURIs is a route's uri, then its uris.
+func routeURIs(r apisixRoute) []string {
+	if r.URI != "" {
+		return append([]string{r.URI}, r.URIs...)
+	}
+	return r.URIs
+}
+
+// apisixRouteList is every route, disabled ones too, with its targets.
+func apisixRouteList(routes []apisixRoute, upstreams map[apisixID]*apisixUpstream, services map[apisixID]*apisixService) []APISIXRoute {
+	out := make([]APISIXRoute, 0, len(routes))
+	for _, r := range routes {
+		up, svc := resolveUpstream(r, upstreams, services)
+		out = append(out, APISIXRoute{
+			ID:       string(r.ID),
+			Name:     r.Name,
+			URIs:     append([]string{}, routeURIs(r)...),
+			Hosts:    append([]string{}, routeHosts(r, svc)...),
+			Plugins:  append([]string{}, r.PluginNames...),
+			Managed:  r.Managed,
+			Disabled: r.disabled(),
+			Targets:  append([]string{}, up.targets()...),
+		})
+	}
+	return out
 }
 
 // apisixSites groups the enabled routes by host ("_" when a route has none,
@@ -305,19 +394,10 @@ func apisixServer(prefix, nodeErr string, raw map[string]string) WebServer {
 func apisixSites(routes []apisixRoute, upstreams map[apisixID]*apisixUpstream, services map[apisixID]*apisixService) (out []WebSite, unlinked int) {
 	sites := map[string]map[string][]string{}
 	for _, r := range routes {
-		if r.Status != nil && *r.Status == 0 {
+		if r.disabled() {
 			continue
 		}
-		svc := services[r.ServiceID]
-		up := r.Upstream
-		if up == nil && r.UpstreamID != "" {
-			up = upstreams[r.UpstreamID]
-		}
-		if up == nil && svc != nil {
-			if up = svc.Upstream; up == nil {
-				up = upstreams[svc.UpstreamID]
-			}
-		}
+		up, svc := resolveUpstream(r, upstreams, services)
 		targets := up.targets()
 		if len(targets) == 0 {
 			// A route answered by a plugin alone forwards nowhere; one that
@@ -327,20 +407,11 @@ func apisixSites(routes []apisixRoute, upstreams map[apisixID]*apisixUpstream, s
 			}
 			continue
 		}
-		hosts := []string(r.Hosts)
-		if r.Host != "" {
-			hosts = append([]string{r.Host}, hosts...)
-		}
-		if len(hosts) == 0 && svc != nil {
-			hosts = svc.Hosts
-		}
+		hosts := routeHosts(r, svc)
 		if len(hosts) == 0 {
 			hosts = []string{"_"}
 		}
-		uris := []string(r.URIs)
-		if r.URI != "" {
-			uris = append([]string{r.URI}, uris...)
-		}
+		uris := routeURIs(r)
 		if len(uris) == 0 {
 			uris = []string{""}
 		}
@@ -377,3 +448,5 @@ func apisixSites(routes []apisixRoute, upstreams map[apisixID]*apisixUpstream, s
 	}
 	return out, unlinked
 }
+
+func (r apisixRoute) disabled() bool { return r.Status != nil && *r.Status == 0 }

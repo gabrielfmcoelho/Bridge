@@ -299,3 +299,47 @@ func pctPtr(s string) *float64 {
 	}
 	return &v
 }
+
+// WebServerScan is a host's latest scan when it holds a web server of a given kind.
+type WebServerScan struct {
+	HostID    int64
+	HostSlug  string // oficial_slug
+	HostName  string // nickname
+	Address   string // hostname
+	ScanID    int64
+	ScannedAt time.Time
+	Data      string
+}
+
+// LatestWithWebServer returns, per live host the caller can see, its latest
+// scan, kept only when the scan's web_servers holds one of the given kind.
+// Ordered by host id. A latest scan that isn't valid JSON contributes nothing.
+func (r *HostScanRepo) LatestWithWebServer(ctx context.Context, kind string) ([]WebServerScan, error) {
+	vis, vargs := VisibleExpr(ctx, AssetHost, "h.id")
+	rows, err := r.db.QueryContext(ctx, `
+		WITH latest AS (
+			SELECT DISTINCT ON (hs.host_id) hs.id, hs.host_id, hs.data, hs.scanned_at
+			FROM host_scans hs
+			JOIN hosts h ON h.id = hs.host_id AND h.deleted_at IS NULL AND `+vis+`
+			ORDER BY hs.host_id, hs.scanned_at DESC, hs.id DESC
+		)
+		SELECT h.id, h.oficial_slug, h.nickname, h.hostname, l.id, l.scanned_at, l.data
+		FROM latest l
+		JOIN hosts h ON h.id = l.host_id
+		WHERE pg_input_is_valid(l.data, 'jsonb')
+		  AND l.data::jsonb -> 'web_servers' @> jsonb_build_array(jsonb_build_object('kind', ?::text))
+		ORDER BY h.id`, append(vargs, kind)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []WebServerScan{}
+	for rows.Next() {
+		var s WebServerScan
+		if err := rows.Scan(&s.HostID, &s.HostSlug, &s.HostName, &s.Address, &s.ScanID, &s.ScannedAt, &s.Data); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}

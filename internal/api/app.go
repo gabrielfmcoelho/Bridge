@@ -56,6 +56,7 @@ type App struct {
 	grafana             *grafanaHandlers
 	grafanaWebhook      *grafanaWebhookHandlers
 	telemetry           *telemetryHandlers
+	gateway             *gatewayHandlers
 	sentinel            *sentinelHandlers
 	vuln                *vulnHandlers
 	outline             *outlineHandlers
@@ -117,6 +118,7 @@ func newApp(db *database.DB, configPath string) *App {
 		grafana:             &grafanaHandlers{db: db},
 		grafanaWebhook:      &grafanaWebhookHandlers{db: db},
 		telemetry:           &telemetryHandlers{db: db},
+		gateway:             &gatewayHandlers{db: db},
 		sentinel:            &sentinelHandlers{db: db, sentinel: deps.Sentinel},
 		vuln:                &vulnHandlers{db: db, nvd: nvd.New()},
 		outline:             &outlineHandlers{db: db},

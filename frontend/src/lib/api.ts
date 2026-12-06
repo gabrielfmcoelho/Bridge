@@ -1083,6 +1083,12 @@ export const scanAPI = {
   cancel: (id: number) => api.post<import("./types").OSUpdateRun>(`/api/ssh/scans/${id}/cancel`),
 };
 
+export const gatewayAPI = {
+  list: () => api.get<{ gateways: import("./types").Gateway[] }>("/api/gateway").then((r) => r.gateways),
+  gaps: () => api.get<import("./types").GatewayGaps>("/api/gateway/gaps"),
+  routesForApi: (apiId: number) => api.getList<import("./types").GatewayRoute>(`/api/gateway/routes?api_id=${apiId}`),
+};
+
 export const sshAPI = {
   previewConfig: () => api.get<{ content: string }>("/api/ssh/preview-config"),
   generateConfig: () => api.post<{ status: string; host_count: number; path: string }>("/api/ssh/generate-config"),

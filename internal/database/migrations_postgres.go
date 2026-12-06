@@ -2371,4 +2371,12 @@ var migrationsPostgres = []string{
 	// with a valid certificate of its own can still end in a browser warning.
 	`ALTER TABLE dns_records ADD COLUMN IF NOT EXISTS obs_redirect TEXT NOT NULL DEFAULT '';
 	ALTER TABLE dns_records ADD COLUMN IF NOT EXISTS obs_redirect_error TEXT NOT NULL DEFAULT '';`,
+
+	// Version 142: gateway.view opens the API gateway view (APISIX routes of
+	// the scanned gateway hosts); editors and admins.
+	`INSERT INTO permissions (code, description, category) VALUES
+		('gateway.view', 'View the API gateway', 'gateway')
+	ON CONFLICT DO NOTHING;
+	INSERT INTO role_permissions (role, permission) VALUES ('editor', 'gateway.view'), ('admin', 'gateway.view')
+	ON CONFLICT DO NOTHING;`,
 }
