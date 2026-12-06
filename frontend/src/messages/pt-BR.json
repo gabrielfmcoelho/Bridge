@@ -5064,6 +5064,9 @@
   "gateway": {
     "title": "Gateway de APIs",
     "subtitle": "Rotas do APISIX como o último scan do host do gateway as leu, e onde o gateway e o catálogo de APIs divergem.",
+    "card": {
+      "title": "Rotas no gateway"
+    },
     "routes": "Rotas",
     "empty": "Nenhum gateway visível",
     "emptyHint": "Nenhum nó APISIX foi encontrado nos últimos scans dos hosts que você vê.",

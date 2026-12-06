@@ -5064,6 +5064,9 @@
   "gateway": {
     "title": "API gateway",
     "subtitle": "APISIX routes as the gateway host's latest scan read them, and where the gateway and the API catalog disagree.",
+    "card": {
+      "title": "Gateway routes"
+    },
     "routes": "Routes",
     "empty": "No gateway visible",
     "emptyHint": "No APISIX node was found in the latest scans of the hosts you can see.",
