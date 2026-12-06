@@ -90,9 +90,14 @@ func LoadGateways(ctx context.Context, db *sql.DB) ([]Gateway, []models.APICatal
 				}
 				for _, r := range n.RouteList {
 					gr := GatewayRoute{APISIXRoute: r, Path: gatewayPath(r.URIs), Links: []store.WebRouteView{}}
-					names := r.Hosts
-					if len(names) == 0 {
-						names = []string{"_"}
+					// web_routes keeps LinkableName(host), "" for a name it rejects ("_", wildcards).
+					names := []string{""}
+					if len(r.Hosts) > 0 {
+						names = names[:0]
+						for _, h := range r.Hosts {
+							n, _ := LinkableName(h)
+							names = append(names, n)
+						}
 					}
 					for _, l := range links {
 						if slices.Contains(names, l.ServerName) && slices.Contains(r.URIs, l.Path) {
@@ -126,6 +131,7 @@ func gatewayPath(uris []string) string {
 // of the route's hosts under the route's path. An exact path wins, else the
 // shortest URL path; a tie, no hosts or an empty path match nothing.
 func matchAPI(hosts []string, path string, apis []models.APICatalog) (int64, string) {
+	path = strings.TrimSuffix(path, "/")
 	if len(hosts) == 0 || path == "" {
 		return 0, ""
 	}
@@ -136,6 +142,9 @@ func matchAPI(hosts []string, path string, apis []models.APICatalog) (int64, str
 		rank := -1
 		for _, raw := range append([]string{a.BaseURL}, urlsOf(a)...) {
 			u, err := url.Parse(raw)
+			if err == nil && u.Host == "" { // the catalog stores base_url as typed, scheme or not
+				u, err = url.Parse("https://" + raw)
+			}
 			if err != nil || !slices.ContainsFunc(hosts, func(h string) bool { return strings.EqualFold(h, u.Hostname()) }) {
 				continue
 			}

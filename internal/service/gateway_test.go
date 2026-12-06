@@ -51,6 +51,11 @@ func TestMatchAPI(t *testing.T) {
 		{"segment boundary", hosts, "/gestor", []models.APICatalog{api(1, "https://"+gw+"/gestorx")}, 0},
 		{"tie", hosts, "/x", []models.APICatalog{api(1, "https://"+gw+"/x/v2"), api(2, "https://"+gw+"/x/v3")}, 0},
 		{"exact beats deeper", hosts, "/x", []models.APICatalog{api(1, "https://"+gw+"/x/v2"), api(2, "https://"+gw+"/x")}, 2},
+		{"tie then better", hosts, "/x", []models.APICatalog{api(1, "https://"+gw+"/x/v2"), api(2, "https://"+gw+"/x/v3"), api(3, "https://"+gw+"/x")}, 3},
+		{"route uri with trailing slash", hosts, "/gestor/", []models.APICatalog{api(1, "https://"+gw+"/gestor")}, 1},
+		{"schemeless base url", hosts, "/gestor", []models.APICatalog{api(1, gw+"/gestor")}, 1},
+		{"empty path", hosts, "", []models.APICatalog{api(1, "https://"+gw)}, 0},
+		{"host case", []string{"Gateway.SEAD.pi.gov.br"}, "/gestor", []models.APICatalog{api(1, "https://"+gw+"/gestor")}, 1},
 		{"no hosts", nil, "/gestor", []models.APICatalog{api(1, "https://"+gw+"/gestor")}, 0},
 	} {
 		if id, _ := matchAPI(c.hosts, c.path, c.apis); id != c.want {
@@ -112,7 +117,10 @@ func TestLoadGateways(t *testing.T) {
 	ctx := store.WithSystemScope(context.Background())
 	data := `{"web_servers":[{"kind":"apisix","apisix":{"version":"3.13.0","route_list":[
 		{"id":"1","name":"gestor","uris":["/gestor","/gestor/*"],"hosts":["gateway.sead.pi.gov.br"],"managed":true,"mode":"token"},
-		{"id":"2","name":"other","uris":["/other"],"hosts":["gateway.sead.pi.gov.br"]}]}}]}`
+		{"id":"2","name":"other","uris":["/other"],"hosts":["gateway.sead.pi.gov.br"]},
+		{"id":"3","name":"nohost","uris":["/nohost"]},
+		{"id":"4","name":"wild","uris":["/wild"],"hosts":["*.sead.pi.gov.br"]},
+		{"id":"5","name":"case","uris":["/case"],"hosts":["Gateway.SEAD.pi.gov.br"]}]}}]}`
 	d, err := dbtest.Open(t)
 	if err != nil {
 		t.Fatal(err)
@@ -126,6 +134,9 @@ func TestLoadGateways(t *testing.T) {
 	}
 	if err := store.NewWebRouteRepo(d.SQL).ReplaceForHost(ctx, h.ID, nil, []store.WebRoute{
 		{ProxyHostID: h.ID, ServerName: "gateway.sead.pi.gov.br", Path: "/gestor", Target: "10.0.0.5:80", TargetAddr: "10.0.0.5", TargetPort: 80},
+		{ProxyHostID: h.ID, ServerName: "", Path: "/nohost", Target: "10.0.0.7:80", TargetAddr: "10.0.0.7", TargetPort: 80},
+		{ProxyHostID: h.ID, ServerName: "", Path: "/wild", Target: "10.0.0.7:80", TargetAddr: "10.0.0.7", TargetPort: 80},
+		{ProxyHostID: h.ID, ServerName: "gateway.sead.pi.gov.br", Path: "/case", Target: "10.0.0.7:80", TargetAddr: "10.0.0.7", TargetPort: 80},
 		{ProxyHostID: h.ID, ServerName: "elsewhere.example.com", Path: "/gestor", Target: "10.0.0.6:80", TargetAddr: "10.0.0.6", TargetPort: 80},
 	}); err != nil {
 		t.Fatal(err)
@@ -144,7 +155,7 @@ func TestLoadGateways(t *testing.T) {
 		t.Fatalf("gws = %+v apis = %d err = %v", gws, len(apis), err)
 	}
 	g := gws[0]
-	if g.HostID != h.ID || g.HostSlug != "gw" || g.Address != "10.0.0.9" || g.Version != "3.13.0" || g.NeedsRescan || len(g.Routes) != 2 {
+	if g.HostID != h.ID || g.HostSlug != "gw" || g.Address != "10.0.0.9" || g.Version != "3.13.0" || g.NeedsRescan || len(g.Routes) != 5 {
 		t.Fatalf("gateway = %+v", g)
 	}
 	r := g.Routes[0]
@@ -154,11 +165,16 @@ func TestLoadGateways(t *testing.T) {
 	if r2 := g.Routes[1]; r2.Links == nil || len(r2.Links) != 0 || r2.APIID != 0 {
 		t.Errorf("route 1 = %+v, want empty non-nil links and no API", r2)
 	}
+	for _, i := range []int{2, 3, 4} { // no host, wildcard host, mixed-case host
+		if n := len(g.Routes[i].Links); n != 1 {
+			t.Errorf("route %s: %d links, want 1", g.Routes[i].ID, n)
+		}
+	}
 }
 
 func TestLoadGatewaysOldScan(t *testing.T) {
 	ctx := store.WithSystemScope(context.Background())
-	load := seedGateway(t, ctx, `{"web_servers":[{"kind":"apisix","apisix":{"version":"3.13.0","routes":4}}]}`)
+	load := seedGateway(t, ctx, `{"web_servers":[{"kind":"apisix","sites":[{"server_names":["gateway.sead.pi.gov.br"]}],"apisix":{"prefix":"/usr/local/apisix","version":"3.13.0","routes":4,"upstreams":2}}]}`)
 	gws, _, err := load()
 	if err != nil || len(gws) != 1 {
 		t.Fatalf("gws = %+v err = %v", gws, err)
@@ -170,7 +186,7 @@ func TestLoadGatewaysOldScan(t *testing.T) {
 
 func TestLoadGatewaysNodeError(t *testing.T) {
 	ctx := store.WithSystemScope(context.Background())
-	load := seedGateway(t, ctx, `{"web_servers":[{"kind":"apisix","error":"APISIX Control API: connection refused"}]}`)
+	load := seedGateway(t, ctx, `{"web_servers":[{"kind":"apisix","error":"APISIX Control API: connection refused","apisix":{"prefix":"/usr/local/apisix","routes":0,"upstreams":0,"route_list":null}}]}`)
 	gws, _, err := load()
 	if err != nil || len(gws) != 1 {
 		t.Fatalf("gws = %+v err = %v", gws, err)
