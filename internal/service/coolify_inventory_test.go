@@ -229,3 +229,65 @@ func TestCoolifyInventoryNames(t *testing.T) {
 		t.Errorf("second sync renamed %d", again.Renamed)
 	}
 }
+
+// A pull request's preview container ("<uuid>-pr-7") belongs to its
+// application: it gets the app's Coolify fields (no branch: a preview runs the
+// MR's), its mapped project and "<app> · PR #7", but stays a row of its own —
+// not the app's container, so the app still gets its placeholder and the
+// app's own domains never link to it.
+func TestCoolifyInventoryPreviews(t *testing.T) {
+	ctx := context.Background()
+	dnsSvc, d := newDNSService(t)
+	const appUUID = "49g6tahejkn8m8khcsoe3ghu"
+	var host, project int64
+	if err := d.SQL.QueryRow(`INSERT INTO hosts (nickname, oficial_slug, hostname) VALUES ('sga02','sga02','10.0.122.83') RETURNING id`).Scan(&host); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SQL.QueryRow(`INSERT INTO projects (name) VALUES ('Gestor v2') RETURNING id`).Scan(&project); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.NewProjectRepo(d.SQL).SetCoolifyLinks(ctx, project, []models.ProjectCoolifyLink{{CoolifyProject: "Gestor"}}); err != nil {
+		t.Fatal(err)
+	}
+	repo := store.NewServiceRepo(d.SQL)
+	if err := repo.ReconcileDiscovered(ctx, host, store.DiscoveredInventory{ContainersKnown: true, Containers: []sshtest.ContainerInfo{
+		{ID: "p7", Name: appUUID + "-pr-7", Image: "gestor:pr-7"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	var preview int64
+	if err := d.SQL.QueryRow(`SELECT id FROM services WHERE container_name = ?`, appUUID+"-pr-7").Scan(&preview); err != nil {
+		t.Fatal(err)
+	}
+	resources := []coolify.Resource{{UUID: appUUID, Type: "application", Name: "Gestor - App - V2", Project: "Gestor",
+		Environment: "production", GitRepository: "git@h:g/gestor-v2.git", GitBranch: "main",
+		Server: coolify.ServerRef{UUID: "srv-83", IP: "10.0.122.83"}, FQDNs: []string{"https://gestor.pi.gov.br"}}}
+	sum, err := service.NewCoolifyInventoryService(d.SQL).Sync(ctx, resources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Created != 1 || sum.Renamed != 1 {
+		t.Fatalf("summary = %+v, want the app's placeholder and the preview renamed", sum)
+	}
+	p, _ := repo.Get(ctx, preview)
+	if p.Nickname != "Gestor - App - V2 · PR #7" || p.CoolifyResourceUUID != appUUID || p.CoolifyStack != "Gestor - App - V2" ||
+		p.GitRepository != "git@h:g/gestor-v2.git" || p.GitBranch != "" {
+		t.Errorf("preview = %q uuid %q stack %q repo %q branch %q", p.Nickname, p.CoolifyResourceUUID, p.CoolifyStack, p.GitRepository, p.GitBranch)
+	}
+	if p.ProjectID == nil || *p.ProjectID != project {
+		t.Errorf("preview project = %v, want %d", p.ProjectID, project)
+	}
+
+	// The app's own domain links to the app (its placeholder), not the preview.
+	if _, err := dnsSvc.SyncFromCoolify(ctx, []coolify.DomainRef{
+		{Domain: "gestor.pi.gov.br", HTTPS: true, ServerUUID: "srv-83", ResourceUUID: appUUID, Source: "Gestor - App - V2"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var toPreview, toApp int
+	d.SQL.QueryRow(`SELECT COUNT(*) FROM service_dns_links WHERE service_id = ?`, preview).Scan(&toPreview)
+	d.SQL.QueryRow(`SELECT COUNT(*) FROM service_dns_links l JOIN services s ON s.id = l.service_id WHERE s.discovery_key = ?`, appUUID).Scan(&toApp)
+	if toPreview != 0 || toApp != 1 {
+		t.Errorf("domain links: preview %d, app %d; want 0 and 1", toPreview, toApp)
+	}
+}

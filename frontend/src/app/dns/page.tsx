@@ -126,9 +126,9 @@ export default function DNSPage() {
   }, [allRecords, search, filters, sort]);
   const grouping = useRelationGroups("dns", groupBy, filteredAndSorted);
   // Proxy is a field of the record, not a relation: grouped here, aliases by
-  // name, then "Outros" and the records with no target.
+  // name, then sslip.io, "Outros" and the records with no target.
   const groups = useMemo(() => (groupBy === "proxy"
-    ? groupByValue(filteredAndSorted, (d) => d.proxy || "", (k) => (k === "outros" ? t("dns.proxyOther") : k || t("dns.proxyNone")), ["outros", ""])
+    ? groupByValue(filteredAndSorted, (d) => d.proxy || "", (k) => (k === "outros" ? t("dns.proxyOther") : k || t("dns.proxyNone")), ["sslip.io", "outros", ""])
     : grouping.groups), [groupBy, filteredAndSorted, grouping.groups, t]);
 
   // Background jobs report through flags, so the list doesn't jump.

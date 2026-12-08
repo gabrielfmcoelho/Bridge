@@ -51,7 +51,7 @@ func probeCert(ctx context.Context, domain string, now time.Time) models.DNSCert
 		// handshake; add tls.InsecureCipherSuites() to CipherSuites if seen.
 		MinVersion: tls.VersionTLS10,
 	}}
-	conn, err := d.DialContext(ctx, "tcp", addr)
+	conn, err := d.DialContext(ctx, "tcp", spelledAddr(addr)) // SNI stays the name
 	if err != nil {
 		c.CertError = err.Error()
 		return c

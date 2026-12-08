@@ -23,7 +23,7 @@ func (s *DNSService) ProxyAliases(ctx context.Context) ([]models.DNSProxyAlias, 
 
 // SetProxyAliases replaces the alias list and returns it as stored. Targets
 // are trimmed and lowercased. Refused: a blank target or alias, a target
-// listed twice, and the two names the proxy filter keeps for itself.
+// listed twice, and the three names the proxy filter keeps for itself.
 func (s *DNSService) SetProxyAliases(ctx context.Context, list []models.DNSProxyAlias) ([]models.DNSProxyAlias, error) {
 	seen := map[string]bool{}
 	for i := range list {
@@ -35,7 +35,8 @@ func (s *DNSService) SetProxyAliases(ctx context.Context, list []models.DNSProxy
 			return nil, fmt.Errorf("%w: target and alias are required", ErrDNSProxyInput)
 		case !validTarget(a.Target) || strings.Contains(a.Target, ","):
 			return nil, fmt.Errorf("%w: target %q is not an address or a host name", ErrDNSProxyInput, a.Target)
-		case strings.EqualFold(a.Alias, models.ProxyOther) || strings.EqualFold(a.Alias, "none"):
+		case strings.EqualFold(a.Alias, models.ProxyOther) || strings.EqualFold(a.Alias, models.ProxySslip) ||
+			strings.EqualFold(a.Alias, "none"):
 			return nil, fmt.Errorf("%w: alias %q is reserved", ErrDNSProxyInput, a.Alias)
 		case seen[a.Target]:
 			return nil, fmt.Errorf("%w: target %q is listed twice", ErrDNSProxyInput, a.Target)

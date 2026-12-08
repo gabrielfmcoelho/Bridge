@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -154,5 +155,49 @@ func TestInventoryRedirect(t *testing.T) {
 	}
 	if none, _ := svc.inventoryRedirect(ctx, "a.pi.gov.br", to("")); none {
 		t.Error("no redirect, nothing to create")
+	}
+}
+
+func TestSpelledIP(t *testing.T) {
+	for name, want := range map[string]string{
+		"7.gestor.10.0.122.83.sslip.io":    "10.0.122.83",
+		"10.0.122.91.sslip.io":             "10.0.122.91",
+		"app-10-0-122-91.sslip.io":         "10.0.122.91",
+		"10-0-122-91.sslip.io":             "10.0.122.91",
+		"API.10.0.122.91.SSLIP.IO.":        "10.0.122.91",
+		"semana.10.0.122.74.sslip.io:8080": "10.0.122.74",
+		"999.1.2.3.sslip.io":               "",
+		"abc.sslip.io":                     "",
+		"sslip.io":                         "",
+		"x.10.0.0.1.sslip.io.evil.com":     "",
+		"gestor.pi.gov.br":                 "",
+		"10.0.122.89":                      "",
+	} {
+		if got := SpelledIP(name); got != want {
+			t.Errorf("SpelledIP(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// An sslip.io name spells its address, so the probe takes it from the name
+// and dials it: no DNS question for a filtering resolver to answer with its
+// block page (the FortiGate answers 208.91.112.55 for sslip.io).
+func TestProbeObservationSpelledAddress(t *testing.T) {
+	old := net.DefaultResolver
+	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("no DNS in this test")
+	}}
+	defer func() { net.DefaultResolver = old }()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+
+	o := probeObservation(context.Background(), "app.127.0.0.1.sslip.io:"+port, time.Now())
+	if o.ObsRecordType != "A" || o.ObsTarget != "127.0.0.1" || o.ObsHTTPStatus != http.StatusOK || o.ObsStatus != "online" {
+		t.Fatalf("observation = type %q target %q http %d status %q; want A 127.0.0.1 200 online",
+			o.ObsRecordType, o.ObsTarget, o.ObsHTTPStatus, o.ObsStatus)
+	}
+	if c := probeCert(context.Background(), "app.127.0.0.1.sslip.io:"+port, time.Now()); strings.Contains(c.CertError, "no DNS") {
+		t.Errorf("cert probe looked the name up: %s", c.CertError)
 	}
 }

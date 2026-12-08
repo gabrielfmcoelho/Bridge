@@ -1365,7 +1365,7 @@
     "proxyOther": "Other",
     "proxyNone": "No target",
     "proxyAliases": "Proxy aliases",
-    "proxyAliasesHint": "Name the entry point behind each address or CNAME target. Several targets can share an alias, such as a proxy's public and internal address. A record takes the alias of its internal target, else of its external one; a target with no alias shows as Other.",
+    "proxyAliasesHint": "Name the entry point behind each address or CNAME target. Several targets can share an alias, such as a proxy's public and internal address. A record takes the alias of its internal target, else of its external one; a target with no alias shows as Other. An sslip.io name has a group of its own, sslip.io: it reaches the address written in the name directly, with no proxy in front.",
     "proxyAliasTarget": "IP or CNAME target",
     "proxyAliasName": "Alias",
     "proxyAliasAdd": "Add target",

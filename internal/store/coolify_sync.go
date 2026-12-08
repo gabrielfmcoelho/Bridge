@@ -146,12 +146,16 @@ func (r *ServiceRepo) SetProjectIfEmpty(ctx context.Context, id, projectID int64
 
 // ServiceIDsForCoolify finds the live services of a Coolify resource; with a
 // member key (a stack's `<name>-<uuid>`), only that member's container.
+// Without one, PR previews (`<uuid>-pr-7`) are left out: the app's domains
+// are not theirs.
 func (r *ServiceRepo) ServiceIDsForCoolify(ctx context.Context, resourceUUID, member string) ([]int64, error) {
 	q := `SELECT id FROM services WHERE deleted_at IS NULL AND coolify_resource_uuid = ?`
 	args := []any{resourceUUID}
 	if member != "" {
 		q += ` AND discovery_key = ?`
 		args = append(args, member)
+	} else {
+		q += ` AND discovery_key !~ '-pr-[0-9]+$'`
 	}
 	rows, err := r.db.QueryContext(ctx, q+` ORDER BY id`, args...)
 	if err != nil {

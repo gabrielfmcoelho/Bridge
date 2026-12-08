@@ -591,9 +591,11 @@ let mockProxyAliases: DNSProxyAlias[] = [
   { target: "10.0.100.58", alias: "Novo" },
   { target: "200.23.153.160", alias: "Novo" },
 ];
-// The backend's rule: alias of an internal target, else of an external one,
-// else "outros" when there is a target at all.
+// The backend's rule: "sslip.io" for an sslip.io name, else the alias of an
+// internal target, else of an external one, else "outros" when there is a
+// target at all.
 function withProxy(d: DNSRecord): DNSRecord {
+  if (/\.sslip\.io\.?(:\d+)?$/i.test(d.domain)) return { ...d, proxy: "sslip.io" };
   const aliasOf = (targets?: string) => mockProxyAliases.find((a) => (targets ?? "").toLowerCase().split(", ").includes(a.target))?.alias;
   return { ...d, proxy: aliasOf(d.obs_target) ?? aliasOf(d.ext_target) ?? (d.ext_target || d.obs_target ? "outros" : "") };
 }
