@@ -1365,7 +1365,7 @@
     "proxyOther": "Outros",
     "proxyNone": "Sem alvo",
     "proxyAliases": "Apelidos de proxy",
-    "proxyAliasesHint": "Dê um nome ao ponto de entrada por trás de cada endereço ou alvo de CNAME. Vários alvos podem ter o mesmo apelido, como o endereço público e o interno de um proxy. O registro recebe o apelido do alvo interno ou, na falta dele, do externo; alvo sem apelido aparece como Outros.",
+    "proxyAliasesHint": "Dê um nome ao ponto de entrada por trás de cada endereço ou alvo de CNAME. Vários alvos podem ter o mesmo apelido, como o endereço público e o interno de um proxy. O registro recebe o apelido do alvo interno ou, na falta dele, do externo; alvo sem apelido aparece como Outros. Um nome sslip.io tem grupo próprio, sslip.io: ele chega direto ao endereço escrito no nome, sem proxy na frente.",
     "proxyAliasTarget": "IP ou alvo do CNAME",
     "proxyAliasName": "Apelido",
     "proxyAliasAdd": "Adicionar alvo",

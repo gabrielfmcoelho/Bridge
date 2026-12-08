@@ -24,6 +24,9 @@ var observeClient = &http.Client{
 	Transport: &http.Transport{
 		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS10},
 		DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, spelledAddr(addr))
+		},
 	},
 }
 
@@ -84,7 +87,11 @@ func resolve(ctx context.Context, host string) (kind, target string) {
 }
 
 // resolveWith is resolve asking r (the external scan may name a DNS server).
+// An sslip.io name is answered from the name itself (SpelledIP).
 func resolveWith(ctx context.Context, r *net.Resolver, host string) (kind, target string) {
+	if ip := SpelledIP(host); ip != "" {
+		return "A", ip
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if cname, err := r.LookupCNAME(ctx, host); err == nil {
@@ -139,4 +146,42 @@ func obsStatus(codes ...int) string {
 	default:
 		return "error"
 	}
+}
+
+// SpelledIP is the IPv4 address an sslip.io name spells, the way sslip.io's
+// own DNS answers it — "7.gestor.10.0.122.83.sslip.io" and
+// "app-10-0-122-91.sslip.io" — or "" for any other name. A port is ignored.
+// Asking a resolver is pointless and can lie: the FortiGate answers its block
+// page (208.91.112.55) for sslip.io from the Bridge server.
+func SpelledIP(name string) string {
+	host := strings.ToLower(strings.TrimSpace(name))
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	rest, ok := strings.CutSuffix(strings.TrimSuffix(host, "."), ".sslip.io")
+	if !ok {
+		return ""
+	}
+	labels := strings.Split(rest, ".")
+	dashed := strings.Split(labels[len(labels)-1], "-")
+	for _, parts := range [][]string{labels, dashed} {
+		if len(parts) < 4 {
+			continue
+		}
+		if ip := net.ParseIP(strings.Join(parts[len(parts)-4:], ".")); ip != nil {
+			return ip.String()
+		}
+	}
+	return ""
+}
+
+// spelledAddr is addr ("host:port") aimed at the address its host spells
+// (SpelledIP); any other addr comes back unchanged.
+func spelledAddr(addr string) string {
+	if host, port, err := net.SplitHostPort(addr); err == nil {
+		if ip := SpelledIP(host); ip != "" {
+			return net.JoinHostPort(ip, port)
+		}
+	}
+	return addr
 }

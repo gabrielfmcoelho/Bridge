@@ -18,7 +18,8 @@ export type DNSFilters = {
   has_hosts: string;
   has_services: string;
   cert: string;
-  /** "" any, an alias, "outros" (a target no alias claims) or "none" (no target). */
+  /** "" any, an alias, "sslip.io" (an sslip.io name), "outros" (a target no
+   *  alias claims) or "none" (no target). */
   proxy: string;
 };
 
@@ -129,6 +130,7 @@ export default function DnsFilterDrawer({
           <PillButton active={!filters.proxy} onClick={() => set("proxy", "")}>{t("common.all")}</PillButton>
           {[
             ...proxies.map((alias) => ({ value: alias, label: alias })),
+            { value: "sslip.io", label: "sslip.io" },
             { value: "outros", label: t("dns.proxyOther") },
             { value: "none", label: t("dns.proxyNone") },
           ].map((o) => (

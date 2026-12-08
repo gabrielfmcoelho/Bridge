@@ -12,9 +12,9 @@ import (
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/store"
 )
 
-// A record's proxy is the alias of an internal target, else of an external
-// one, else "outros" when it has a target, "" when it has none — and the
-// list filters by it.
+// A record's proxy is "sslip.io" for an sslip.io name, else the alias of an
+// internal target, else of an external one, else "outros" when it has a
+// target, "" when it has none — and the list filters by it.
 func TestDNSService_ProxyFromAliases(t *testing.T) {
 	bg := context.Background()
 	svc, d := newDNSService(t)
@@ -30,6 +30,10 @@ func TestDNSService_ProxyFromAliases(t *testing.T) {
 		{"aws.pi.gov.br", "LB-1.elb.amazonaws.com", "", "AWS"},
 		{"elsewhere.pi.gov.br", "10.0.122.78", "200.23.153.236", models.ProxyOther},
 		{"dead.pi.gov.br", "", "", ""},
+		// An sslip.io name reaches the address it spells, no proxy in front:
+		// its own group, even on an aliased address or with no target yet.
+		{"api.10.0.100.58.sslip.io", "10.0.100.58", "", models.ProxySslip},
+		{"x.10.0.0.1.sslip.io:3000", "", "", models.ProxySslip},
 	}
 	for _, r := range rows {
 		if _, err := d.SQL.Exec(`INSERT INTO dns_records (domain, obs_target, ext_target) VALUES (?, ?, ?)`, r[0], r[1], r[2]); err != nil {
@@ -69,7 +73,7 @@ func TestDNSService_ProxyFromAliases(t *testing.T) {
 		}
 	}
 
-	for filter, n := range map[string]int{"Antigo": 1, "Novo": 3, "AWS": 1, models.ProxyOther: 1, "none": 1, "": len(rows)} {
+	for filter, n := range map[string]int{"Antigo": 1, "Novo": 3, "AWS": 1, models.ProxyOther: 1, models.ProxySslip: 2, "none": 1, "": len(rows)} {
 		f := models.DNSFilter{Proxy: filter}
 		list, err := svc.List(bg, f)
 		count, cErr := svc.Count(bg, f)
@@ -84,6 +88,7 @@ func TestDNSService_ProxyFromAliases(t *testing.T) {
 		"blank target":   {{Target: "", Alias: "x"}},
 		"reserved alias": {{Target: "1.1.1.1", Alias: "Outros"}},
 		"reserved none":  {{Target: "1.1.1.1", Alias: "none"}},
+		"reserved sslip": {{Target: "1.1.1.1", Alias: "SSLIP.io"}},
 		"twice":          {{Target: "1.1.1.1", Alias: "a"}, {Target: "1.1.1.1 ", Alias: "b"}},
 		"two addresses":  {{Target: "1.1.1.1, 2.2.2.2", Alias: "a"}},
 	} {

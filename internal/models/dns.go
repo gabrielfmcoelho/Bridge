@@ -47,8 +47,9 @@ type DNSObservation struct {
 // `sshcm dns-external-scan` (Bridge's own probe sees the internal answer).
 // ExtTarget has ObsTarget's format; ExtObservedAt nil = never scanned from
 // outside, set with an empty ExtTarget = the name is not public. Proxy is
-// read-only: the alias (dns_proxy_aliases) of an internal target, else of an
-// external one, else ProxyOther when the record has a target no alias claims,
+// read-only: ProxySslip for an sslip.io name, else the alias
+// (dns_proxy_aliases) of an internal target, else of an external one, else
+// ProxyOther when the record has a target no alias claims,
 // "" when it resolved nowhere.
 type DNSExternal struct {
 	ExtTarget     string     `json:"ext_target"`
@@ -58,6 +59,10 @@ type DNSExternal struct {
 
 // ProxyOther is DNSExternal.Proxy for a target no alias claims.
 const ProxyOther = "outros"
+
+// ProxySslip is DNSExternal.Proxy for an sslip.io name, whatever its target:
+// it reaches the address it spells directly, no proxy in front.
+const ProxySslip = "sslip.io"
 
 // DNSProxyAlias names the entry point behind one target: an address or a
 // CNAME target, lowercase. Several targets may share an alias.
@@ -96,7 +101,7 @@ type DNSFilter struct {
 	HasHosts    string // "yes" | "no": has / has no linked host
 	HasServices string // "yes" | "no": has / has no linked service
 	Cert        string
-	Proxy       string // "" (any), an alias, ProxyOther, or "none" (no target)
+	Proxy       string // "" (any), an alias, ProxyOther, ProxySslip, or "none" (no target)
 	SortBy      string
 	SortDir     string
 	Page        int

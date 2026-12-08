@@ -13,12 +13,29 @@ func TestContainerKey(t *testing.T) {
 		{"uvhib9msgy3z86l3ujdt20s9-proxy", "uvhib9msgy3z86l3ujdt20s9-proxy", "uvhib9msgy3z86l3ujdt20s9"},
 		{"sead_mrea-db.1.881ppi27hh9nfzfjl9dhjpze3", "sead_mrea-db.1", ""},
 		{"easypanel-traefik.1.jmekntcm1fpr4ah8ux5tzx7sn", "easypanel-traefik.1", ""},
+		// A pull request's preview: its own row, the application's uuid.
+		{"49g6tahejkn8m8khcsoe3ghu-pr-7", "49g6tahejkn8m8khcsoe3ghu-pr-7", "49g6tahejkn8m8khcsoe3ghu"},
+		{"web-rtb37u69bbkepzukr9vclrd7-pr-12", "web-rtb37u69bbkepzukr9vclrd7-pr-12", "rtb37u69bbkepzukr9vclrd7"},
 		{"coolify-proxy", "coolify-proxy", ""},
 		{"postgres-15", "postgres-15", ""},
 	}
 	for _, c := range cases {
 		if k, u := ContainerKey(c.name); k != c.key || u != c.uuid {
 			t.Errorf("ContainerKey(%q) = %q, %q; want %q, %q", c.name, k, u, c.key, c.uuid)
+		}
+	}
+}
+
+func TestPreviewID(t *testing.T) {
+	for key, want := range map[string]string{
+		"49g6tahejkn8m8khcsoe3ghu-pr-7":      "7",
+		"web-rtb37u69bbkepzukr9vclrd7-pr-12": "12",
+		"49g6tahejkn8m8khcsoe3ghu":           "",
+		"app-pr-7":                           "", // no resource uuid: not Coolify's
+		"pr-7":                               "",
+	} {
+		if got := PreviewID(key); got != want {
+			t.Errorf("PreviewID(%q) = %q, want %q", key, got, want)
 		}
 	}
 }
