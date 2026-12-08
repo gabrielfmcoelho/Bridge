@@ -452,6 +452,8 @@ definitions:
         type: boolean
       scan_hosts:
         type: boolean
+      sync_coolify:
+        type: boolean
       time:
         type: string
       timezone:
@@ -923,6 +925,9 @@ definitions:
         type: integer
       merged_duplicates:
         description: redeploy copies folded into their live row
+        type: integer
+      previews_trashed:
+        description: closed PR previews moved to the trash, with their names
         type: integer
       projects_set:
         description: services given a project by the mapping
@@ -10339,7 +10344,8 @@ paths:
       description: Admin. Folds redeploy copies of containers, stamps each Coolify
         resource's project/environment/stack/repo (credentials stripped) on the services
         running it, creates offline placeholders for resources no scan has seen, fills
-        hosts' Coolify server uuid, applies the project mapping, links APIs through
+        hosts' Coolify server uuid, applies the project mapping, moves PR previews
+        offline for 7 days (and their preview names) to the trash, links APIs through
         their URLs' DNS, then syncs DNS (host and service links). 400 when the integration
         is disabled or unconfigured.
       produces:
@@ -19109,8 +19115,8 @@ paths:
   /api/settings/routines:
     get:
       description: 'Admin. The daily routine''s settings: on or off, the time of day
-        (HH:MM) and its timezone (IANA), whether it scans DNS and hosts, and the day
-        and outcome of its last run.'
+        (HH:MM) and its timezone (IANA), whether it syncs Coolify and scans DNS and
+        hosts, and the day and outcome of its last run.'
       produces:
       - application/json
       responses:
