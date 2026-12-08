@@ -12,18 +12,37 @@ import (
 )
 
 func TestGatewayPath(t *testing.T) {
+	pub := sshtest.APISIXModePublic
 	for _, c := range []struct {
 		in   []string
+		mode string
 		want string
 	}{
-		{[]string{"/gestor", "/gestor/*"}, "/gestor"},
-		{[]string{"/gestor/*", "/gestor"}, "/gestor"},
-		{[]string{"/gestor/openapi.json"}, "/gestor/openapi.json"},
-		{[]string{}, ""},
+		{[]string{"/gestor", "/gestor/*"}, "", "/gestor"},
+		{[]string{"/gestor/*", "/gestor"}, "", "/gestor"},
+		{[]string{"/gestor/openapi.json"}, "", "/gestor/openapi.json"},
+		{[]string{}, "", ""},
+		// A public route that also opens the bare prefix (imoveis) shows as its docs,
+		// not as a second "/imoveis" next to the token route.
+		{[]string{"/imoveis/openapi.json", "/imoveis/docs", "/imoveis", "/imoveis/health"}, pub, "/imoveis/docs"},
+		{[]string{"/vp/openapi.json", "/vp/docs", "/vp/"}, pub, "/vp/docs"},
+		{[]string{"/x/health"}, pub, "/x/health"},
 	} {
-		if got := gatewayPath(c.in); got != c.want {
-			t.Errorf("gatewayPath(%v) = %q, want %q", c.in, got, c.want)
+		if got := gatewayPath(sshtest.APISIXRoute{URIs: c.in, Mode: c.mode}); got != c.want {
+			t.Errorf("gatewayPath(%v, %q) = %q, want %q", c.in, c.mode, got, c.want)
 		}
+	}
+}
+
+// Coolify names a compose application's containers "<service>-<resource uuid>-<deploy>":
+// the gateway's own upstream "keycloak:8080" is the keycloak container, not keycloak-db.
+func TestContainerIsCoolify(t *testing.T) {
+	const kc, db = "keycloak-9ey3c8eeohydnng2ictcjpg0-20261014T130304", "keycloak-db-9ey3c8eeohydnng2ictcjpg0-20261014T130304"
+	if !containerIs(kc, "keycloak") || containerIs(db, "keycloak") || !containerIs(db, "keycloak-db") {
+		t.Error("Coolify compose service names not matched")
+	}
+	if !containerIs("api-jc84cg44g8kscco4s8oocg8c-162006317685", "api") || !containerIs("proj-web-1", "web") {
+		t.Error("compose names regressed")
 	}
 }
 

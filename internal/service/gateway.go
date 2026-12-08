@@ -89,7 +89,7 @@ func LoadGateways(ctx context.Context, db *sql.DB) ([]Gateway, []models.APICatal
 					linksLoaded = true
 				}
 				for _, r := range n.RouteList {
-					gr := GatewayRoute{APISIXRoute: r, Path: gatewayPath(r.URIs), Links: []store.WebRouteView{}}
+					gr := GatewayRoute{APISIXRoute: r, Path: gatewayPath(r), Links: []store.WebRouteView{}}
 					// web_routes keeps LinkableName(host), "" for a name it rejects ("_", wildcards).
 					names := []string{""}
 					if len(r.Hosts) > 0 {
@@ -104,7 +104,11 @@ func LoadGateways(ctx context.Context, db *sql.DB) ([]Gateway, []models.APICatal
 							gr.Links = append(gr.Links, l)
 						}
 					}
-					if id, name := matchAPI(r.Hosts, gr.Path, apis); id != 0 {
+					apiPath := gr.Path
+					if r.Mode == sshtest.APISIXModePublic {
+						apiPath = strings.TrimSuffix(apiPath, "/docs") // the docs of the API at the prefix
+					}
+					if id, name := matchAPI(r.Hosts, apiPath, apis); id != 0 {
 						gr.APIID, gr.APIName = id, name
 					}
 					g.Routes = append(g.Routes, gr)
@@ -117,9 +121,14 @@ func LoadGateways(ctx context.Context, db *sql.DB) ([]Gateway, []models.APICatal
 }
 
 // gatewayPath is the route's public path: its shortest URI minus a trailing "/*".
-func gatewayPath(uris []string) string {
+// A public route shows as its /docs page: it may also open the bare prefix, which
+// would read as a second copy of the token route.
+func gatewayPath(r sshtest.APISIXRoute) string {
 	best := ""
-	for i, u := range uris {
+	for i, u := range r.URIs {
+		if r.Mode == sshtest.APISIXModePublic && strings.HasSuffix(u, "/docs") {
+			return u
+		}
 		if i == 0 || len(u) < len(best) {
 			best = u
 		}

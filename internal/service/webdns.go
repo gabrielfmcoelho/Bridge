@@ -677,13 +677,19 @@ func pointsTo(site sshtest.WebSite, from string, hostAddrs map[string]bool, port
 }
 
 // containerIs reports whether a proxy target written as a bare name means
-// this container: its own name, its compose service, or — for a Swarm task
-// ("stack_service.1.<id>") — the service it belongs to.
+// this container: its own name, its compose service (Coolify's naming too), or
+// — for a Swarm task ("stack_service.1.<id>") — the service it belongs to.
 func containerIs(container, name string) bool {
+	if m := coolifyContainer.FindStringSubmatch(container); m != nil && m[1] == name {
+		return true
+	}
 	return container == name || composeService(container) == name || strings.HasPrefix(container, name+".")
 }
 
 var composeName = regexp.MustCompile(`^.+[-_](.+)[-_]\d+$`)
+
+// coolifyContainer is Coolify's "<service>-<24-char resource uuid>-<deploy id>".
+var coolifyContainer = regexp.MustCompile(`^(.+)-[a-z0-9]{24}-[0-9A-Za-z]+$`)
 
 // composeService is the compose service part of "<project>-<service>-<n>".
 func composeService(container string) string {
