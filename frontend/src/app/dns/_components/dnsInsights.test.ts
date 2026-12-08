@@ -16,6 +16,12 @@ const records = [
   rec({ id: 4, has_https: false, situacao: "Em quarentena", tags: ["legado"] }),
 ];
 
+test("an sslip.io name's certificate error is not counted", () => {
+  const sslip = rec({ domain: "7.app.10.0.0.1.sslip.io", proxy: "sslip.io", cert_checked_at: iso(0), cert_expires_at: iso(300 * day), cert_error: "x509" });
+  const by = Object.fromEntries(dnsInsights([sslip], t, certState).map((i) => [i.key, i]));
+  assert.equal(by.certError.value, 0);
+});
+
 test("orphan = no host, service or project", () => {
   assert.deepEqual(records.map(isOrphan), [false, false, false, true]);
 });

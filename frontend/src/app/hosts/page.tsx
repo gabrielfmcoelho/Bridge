@@ -325,7 +325,7 @@ export default function HostsPage() {
           t("host.coolifySyncDone", {
             resources: String(d.resources), matched: String(d.matched), created: String(d.created),
             merged: String(d.merged_duplicates), projects: String(d.projects_set),
-            dns: String(d.dns.service_links_added ?? 0), apis: String(d.apis_linked),
+            dns: String(d.dns.service_links_added ?? 0), apis: String(d.apis_linked), previews: String(d.previews_trashed ?? 0),
           }),
           ...(d.unmatched.length ? [t("host.coolifyUnmatched", { names: d.unmatched.join(", ") })] : []),
         ].join("\n"),

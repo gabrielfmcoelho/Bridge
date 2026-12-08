@@ -7,7 +7,7 @@ import type { DNSRecord } from "./types";
 // (internal/store/dns.go): the card view filters client-side, the table view
 // server-side, and both have to show the same records.
 
-type CertFields = Pick<DNSRecord, "has_https" | "cert_expires_at" | "cert_error" | "cert_checked_at" | "obs_redirect_error">;
+type CertFields = Pick<DNSRecord, "has_https" | "cert_expires_at" | "cert_error" | "cert_checked_at" | "obs_redirect_error" | "proxy">;
 
 // "redirect": the name's own certificate is fine, but it redirects to another
 // host whose certificate isn't — the visitor still gets a browser warning.
@@ -60,13 +60,21 @@ function expiresWithin(d: CertFields, days: number, now: number): boolean {
   return exp >= now && exp < now + days * DAY;
 }
 
+/** A certificate problem the TLS-error count and filter take: the name's own
+ *  or its redirect's. An sslip.io name spells an internal address, which no
+ *  public CA signs, so its error is expected and left out — the card still
+ *  shows it. Mirrors cert=error in dnsWhere and certError in dnsInsights. */
+export function certFailing(d: CertFields): boolean {
+  return (!!d.cert_error || !!d.obs_redirect_error) && d.proxy !== "sslip.io";
+}
+
 /** filter ∈ "" | expired | 7 | 30 | error | unscanned — "30" includes the 7-day ones. */
 export function matchesCertFilter(d: CertFields, filter: string, now = Date.now()): boolean {
   switch (filter) {
     case "expired": return !!d.cert_expires_at && Date.parse(d.cert_expires_at) < now;
     case "7": return expiresWithin(d, 7, now);
     case "30": return expiresWithin(d, 30, now);
-    case "error": return !!d.cert_error || !!d.obs_redirect_error;
+    case "error": return certFailing(d);
     case "unscanned": return d.has_https && !d.cert_checked_at;
     default: return true;
   }

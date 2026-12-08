@@ -1263,7 +1263,7 @@
     "authPickDefault": "Com senha e chave configuradas, escolha o método de autenticação padrão.",
     "syncCoolify": "Sincronizar do Coolify",
     "syncCoolifyRunning": "Lendo aplicações, stacks e bancos do Coolify…",
-    "coolifySyncDone": "{resources} recursos: {matched} casados com containers, {created} criados offline, {merged} cópias de redeploy fundidas, {projects} serviços ganharam projeto, {dns} domínios ligados a serviços, {apis} APIs vinculadas",
+    "coolifySyncDone": "{resources} recursos: {matched} casados com containers, {created} criados offline, {merged} cópias de redeploy fundidas, {projects} serviços ganharam projeto, {dns} domínios ligados a serviços, {apis} APIs vinculadas, {previews} previews encerradas para a lixeira",
     "coolifyUnmatched": "Sem host no Bridge: {names}"
   },
   "dns": {
@@ -1328,7 +1328,7 @@
       "certExpiring": "A vencer",
       "certExpiringHint": "Certificado vence em até 30 dias",
       "certError": "Erro de TLS",
-      "certErrorHint": "Certificado não confiável ou inacessível",
+      "certErrorHint": "Certificado não confiável ou inacessível. Nomes sslip.io não contam: apontam para endereço interno, que não recebe certificado público.",
       "noHttps": "Sem HTTPS",
       "orphan": "Sem vínculo",
       "orphanHint": "Nenhum host, serviço ou projeto",
@@ -1969,6 +1969,8 @@
       "time": "Horário",
       "timezone": "Fuso horário",
       "timezoneHint": "Nome IANA, como America/Fortaleza.",
+      "syncCoolify": "Sincronizar do Coolify",
+      "syncCoolifyHint": "Nomes, projetos e domínios dos recursos do Coolify. Previews de PR offline há 7 dias vão para a lixeira com o nome delas. Roda antes da verificação de DNS.",
       "scanDns": "Verificar os registros DNS",
       "scanDnsHint": "Alvos, status HTTP, certificados e redirecionamentos de todos os registros.",
       "scanHosts": "Fazer scan dos hosts",

@@ -71,8 +71,8 @@ func TestRoutineSettings(t *testing.T) {
 		return decodeJSONAs[RoutineSettings](t, rec)
 	}
 
-	if s := get(); s.Enabled || s.Time != "04:00" || s.Timezone != "America/Fortaleza" || !s.ScanDNS || !s.ScanHosts {
-		t.Fatalf("defaults = %+v, want off at 04:00 America/Fortaleza scanning both", s)
+	if s := get(); s.Enabled || s.Time != "04:00" || s.Timezone != "America/Fortaleza" || !s.SyncCoolify || !s.ScanDNS || !s.ScanHosts {
+		t.Fatalf("defaults = %+v, want off at 04:00 America/Fortaleza doing all three", s)
 	}
 	for _, bad := range []string{`{"time":"25:00"}`, `{"time":"4"}`, `{"timezone":"Piaui/Teresina"}`} {
 		if rec := put(bad); rec.Code != http.StatusBadRequest {
@@ -85,8 +85,30 @@ func TestRoutineSettings(t *testing.T) {
 	if rec := put(`{"enabled":true,"time":"03:30","scan_hosts":false,"last_day":"2099-01-01"}`); rec.Code != http.StatusOK {
 		t.Fatalf("save: %d %s", rec.Code, rec.Body)
 	}
-	if s := get(); !s.Enabled || s.Time != "03:30" || s.Timezone != "America/Fortaleza" || !s.ScanDNS || s.ScanHosts || s.LastDay != "" {
-		t.Fatalf("saved = %+v, want on at 03:30, DNS only, zone kept, last_day not writable", s)
+	if s := get(); !s.Enabled || s.Time != "03:30" || s.Timezone != "America/Fortaleza" || !s.SyncCoolify || !s.ScanDNS || s.ScanHosts || s.LastDay != "" {
+		t.Fatalf("saved = %+v, want on at 03:30, Coolify and DNS, zone kept, last_day not writable", s)
+	}
+	// Settings saved before sync_coolify existed keep it on.
+	if err := store.NewAppSettingsRepo(d.SQL).Set(httptest.NewRequest(http.MethodGet, "/", nil).Context(), routinesKey,
+		`{"enabled":true,"time":"04:00","timezone":"America/Fortaleza","scan_dns":true,"scan_hosts":true}`); err != nil {
+		t.Fatal(err)
+	}
+	if s := get(); !s.SyncCoolify {
+		t.Error("old settings: sync_coolify off, want on")
+	}
+	if rec := put(`{"sync_coolify":false}`); rec.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body)
+	}
+	if s := get(); s.SyncCoolify || !s.ScanDNS {
+		t.Fatalf("after turning Coolify off = %+v", s)
+	}
+
+	// A run reports each part; a Coolify integration that isn't set up is said, not fatal.
+	if res := h.rt.run(httptest.NewRequest(http.MethodGet, "/", nil).Context(), RoutineSettings{SyncCoolify: true}); !strings.Contains(res, "Coolify: ") {
+		t.Errorf("run result %q, want a Coolify part", res)
+	}
+	if s := get(); !strings.Contains(s.LastResult, "Coolify: ") {
+		t.Errorf("last_result %q, want the run stored", s.LastResult)
 	}
 
 	repo := store.NewAppSettingsRepo(d.SQL)

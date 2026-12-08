@@ -657,7 +657,9 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   wrong with that destination's certificate (`probeCert`; "" = fine or not
   https). A name with a sound certificate that redirects to a site with a bad
   one is certificate state `redirect` (frontend `lib/dnsCert.ts`), counts in
-  the TLS error indicator and matches `cert=error`. A destination that lands
+  the TLS error indicator and matches `cert=error`. An sslip.io name counts
+  in neither (`certFailing`, `dnsSslipExpr`): it spells an internal address no
+  public CA signs; its card still shows the certificate. A destination that lands
   on one of our own hosts and isn't inventoried is created with that host's
   entidades and a link to it (`DNSService.inventoryRedirect`); one elsewhere
   (a login provider) is never listed, a trashed one never recreated.
@@ -692,10 +694,19 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   leaves it out of the app's matched / placeholder decision and of the app's
   domain links (`ServiceIDsForCoolify`). Its sslip.io name comes from the scan
   (Traefik labels), not from Coolify: the API lists no previews.
+  A preview offline for 7 days (`previewGrace`: the scan marked it offline and
+  hasn't seen it since) is a closed MR: the sync moves its row and the names
+  Coolify gave it (`Resource.PreviewDomains`, the app's
+  `preview_url_template` per fqdn host) to the trash, both restorable. A
+  compose member's preview keeps its names (not in the API); a reopened MR's
+  name stays in the trash (scans never recreate a trashed record).
 - Daily routines (`internal/api/routines.go`, Settings › Rotinas, admin): once
   a day at a set time in a set timezone (default 04:00 America/Fortaleza)
-  Bridge runs the DNS scan and starts a background scan run over the hosts
-  with a login that worked. **Off by default.** One goroutine ticks every
+  Bridge runs the Coolify sync (`runCoolifySync`, the same as `POST
+  /api/coolify/sync`; first, so the DNS scan sees what it links), the DNS scan,
+  and starts a background scan run over the hosts with a login that worked.
+  Each part has its toggle (`sync_coolify`, on for settings saved before it
+  existed). **Off by default.** One goroutine ticks every
   30 s; the instance that first writes today's date
   (`AppSettingsRepo.Claim`, one statement) runs it, so a restart or a second
   instance never runs a day twice. A missed time is caught up for two hours,

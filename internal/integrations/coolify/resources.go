@@ -19,6 +19,8 @@ type Resource struct {
 	GitBranch     string
 	Server        ServerRef
 	FQDNs         []string // raw fqdn strings (comma-separated lists allowed)
+	// PreviewTemplate is an application's preview_url_template.
+	PreviewTemplate string
 	// Members are the container names Coolify gives a stack's parts
 	// (`<name>-<uuid>`); empty for applications and databases (`<uuid>`).
 	Members []string
@@ -50,7 +52,7 @@ func Resources(apps []Application, svcs []Service, dbs []Database, projects []Pr
 		}
 		out = append(out, Resource{UUID: a.UUID, Type: "application", Name: a.Name, Project: e.project, Environment: e.env,
 			GitRepository: repo, GitBranch: branch, Server: srv(a.Destination.Server),
-			FQDNs: []string{a.FQDN}})
+			FQDNs: []string{a.FQDN}, PreviewTemplate: a.PreviewURLTemplate})
 	}
 	for _, s := range svcs {
 		e := envs[s.EnvironmentID]
@@ -88,6 +90,32 @@ func (r Resource) Hosts() []string {
 				out = append(out, strings.ToLower(u.Hostname()))
 			}
 		}
+	}
+	return out
+}
+
+// PreviewDomains are the names Coolify gives pull request pr's preview of an
+// application: its preview_url_template ("{{pr_id}}.{{domain}}" when unset)
+// once per fqdn host, {{domain}} being that host. None when a name can't be
+// told: {{domain}} with no fqdn, or a {{random}} part.
+func (r Resource) PreviewDomains(pr string) []string {
+	tpl := strings.TrimSpace(r.PreviewTemplate)
+	if tpl == "" {
+		tpl = "{{pr_id}}.{{domain}}"
+	}
+	hosts := r.Hosts()
+	if !strings.Contains(tpl, "{{domain}}") {
+		hosts = []string{""} // one name whatever the fqdns
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, h := range hosts {
+		d := strings.ToLower(strings.NewReplacer("{{pr_id}}", pr, "{{domain}}", h).Replace(tpl))
+		if strings.Contains(d, "{{") || seen[d] {
+			continue
+		}
+		seen[d] = true
+		out = append(out, d)
 	}
 	return out
 }

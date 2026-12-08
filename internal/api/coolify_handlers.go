@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -690,7 +691,7 @@ type coolifySyncResponse struct {
 // runs the DNS sync (which now also links each domain to its service).
 //
 //	@Summary		Sync the inventory from Coolify
-//	@Description	Admin. Folds redeploy copies of containers, stamps each Coolify resource's project/environment/stack/repo (credentials stripped) on the services running it, creates offline placeholders for resources no scan has seen, fills hosts' Coolify server uuid, applies the project mapping, links APIs through their URLs' DNS, then syncs DNS (host and service links). 400 when the integration is disabled or unconfigured.
+//	@Description	Admin. Folds redeploy copies of containers, stamps each Coolify resource's project/environment/stack/repo (credentials stripped) on the services running it, creates offline placeholders for resources no scan has seen, fills hosts' Coolify server uuid, applies the project mapping, moves PR previews offline for 7 days (and their preview names) to the trash, links APIs through their URLs' DNS, then syncs DNS (host and service links). 400 when the integration is disabled or unconfigured.
 //	@Tags			coolify
 //	@Produce		json
 //	@Success		200	{object}	coolifySyncResponse
@@ -700,47 +701,67 @@ type coolifySyncResponse struct {
 //	@Failure		502	{object}	httpx.ErrorResponse
 //	@Router			/api/coolify/sync [post]
 func (h *coolifyHandlers) handleInventorySync(w http.ResponseWriter, r *http.Request) {
-	client, err := h.getClient()
+	res, err := runCoolifySync(r.Context(), h.db, h.dns)
+	var se coolifySyncErr
+	switch {
+	case errors.As(err, &se):
+		jsonError(w, se.status, se.Error())
+	case err != nil:
+		jsonServerError(w, r, "failed to sync from coolify", err)
+	default:
+		jsonOK(w, res)
+	}
+}
+
+// coolifySyncErr is a sync failure the caller can act on, with the status the
+// route answers it with: 400 integration off or unset, 502 Coolify failed.
+type coolifySyncErr struct {
+	status int
+	err    error
+}
+
+func (e coolifySyncErr) Error() string { return e.err.Error() }
+func (e coolifySyncErr) Unwrap() error { return e.err }
+
+// runCoolifySync is the whole Coolify sync — inventory (closed previews to
+// the trash included), DNS, then API links — for POST /api/coolify/sync and
+// the daily routine.
+func runCoolifySync(ctx context.Context, db *database.DB, dns *service.DNSService) (coolifySyncResponse, error) {
+	var res coolifySyncResponse
+	client, err := service.CoolifyClient(ctx, db)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, err.Error())
-		return
+		return res, coolifySyncErr{http.StatusBadRequest, err}
+	}
+	upstream := func(what string, err error) error {
+		return coolifySyncErr{http.StatusBadGateway, fmt.Errorf("failed to list coolify %s: %w", what, err)}
 	}
 	apps, err := client.ListApplications()
 	if err != nil {
-		jsonError(w, http.StatusBadGateway, "failed to list coolify applications: "+err.Error())
-		return
+		return res, upstream("applications", err)
 	}
 	svcs, err := client.ListServices()
 	if err != nil {
-		jsonError(w, http.StatusBadGateway, "failed to list coolify services: "+err.Error())
-		return
+		return res, upstream("services", err)
 	}
 	dbs, err := client.ListDatabases()
 	if err != nil {
-		jsonError(w, http.StatusBadGateway, "failed to list coolify databases: "+err.Error())
-		return
+		return res, upstream("databases", err)
 	}
 	projects, err := client.ListProjects()
 	if err != nil {
-		jsonError(w, http.StatusBadGateway, "failed to list coolify projects: "+err.Error())
-		return
+		return res, upstream("projects", err)
 	}
-	invSvc := service.NewCoolifyInventoryService(h.db.SQL)
-	inv, err := invSvc.Sync(r.Context(), coolify.Resources(apps, svcs, dbs, projects, client.BaseHost()))
-	if err != nil {
-		jsonServerError(w, r, "failed to sync inventory from coolify", err)
-		return
+	invSvc := service.NewCoolifyInventoryService(db.SQL)
+	if res.CoolifyInventorySummary, err = invSvc.Sync(ctx, coolify.Resources(apps, svcs, dbs, projects, client.BaseHost())); err != nil {
+		return res, fmt.Errorf("inventory: %w", err)
 	}
-	dnsSum, err := h.dns.SyncFromCoolify(r.Context(), coolify.DomainRefs(apps, svcs, client.BaseHost()))
-	if err != nil {
-		jsonServerError(w, r, "failed to sync DNS from coolify", err)
-		return
+	if res.DNS, err = dns.SyncFromCoolify(ctx, coolify.DomainRefs(apps, svcs, client.BaseHost())); err != nil {
+		return res, fmt.Errorf("dns: %w", err)
 	}
-	if inv.APIsLinked, err = invSvc.LinkAPIs(r.Context()); err != nil {
-		jsonServerError(w, r, "failed to link APIs to services", err)
-		return
+	if res.APIsLinked, err = invSvc.LinkAPIs(ctx); err != nil {
+		return res, fmt.Errorf("api links: %w", err)
 	}
-	jsonOK(w, coolifySyncResponse{CoolifyInventorySummary: inv, DNS: dnsSum})
+	return res, nil
 }
 
 // coolifyProjectOption is one Coolify project with its environment names.

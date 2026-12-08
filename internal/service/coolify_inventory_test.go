@@ -291,3 +291,81 @@ func TestCoolifyInventoryPreviews(t *testing.T) {
 		t.Errorf("domain links: preview %d, app %d; want 0 and 1", toPreview, toApp)
 	}
 }
+
+// A preview offline for a week is a closed merge request: the sync moves its
+// container and the name Coolify gave it to the trash. One offline for less,
+// an online one, and the app's own domain stay.
+func TestCoolifyInventoryTrashesClosedPreviews(t *testing.T) {
+	ctx := context.Background()
+	_, d := newDNSService(t)
+	const appUUID = "49g6tahejkn8m8khcsoe3ghu"
+	var host int64
+	if err := d.SQL.QueryRow(`INSERT INTO hosts (nickname, oficial_slug, hostname) VALUES ('sga02','sga02','10.0.122.83') RETURNING id`).Scan(&host); err != nil {
+		t.Fatal(err)
+	}
+	repo := store.NewServiceRepo(d.SQL)
+	scan := func(names ...string) {
+		t.Helper()
+		var cs []sshtest.ContainerInfo
+		for _, n := range names {
+			cs = append(cs, sshtest.ContainerInfo{ID: n, Name: n, Image: "gestor:x"})
+		}
+		if err := repo.ReconcileDiscovered(ctx, host, store.DiscoveredInventory{ContainersKnown: true, Containers: cs}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scan(appUUID+"-111111111111", appUUID+"-pr-7", appUUID+"-pr-9", appUUID+"-pr-10")
+	scan(appUUID+"-111111111111", appUUID+"-pr-10") // #7 and #9 closed
+	ids := map[string]int64{}
+	rows, _ := d.SQL.Query(`SELECT id, container_name FROM services`)
+	for rows.Next() {
+		var id int64
+		var n string
+		rows.Scan(&id, &n)
+		ids[n] = id
+	}
+	rows.Close()
+	for pr, days := range map[string]int{"7": 10, "9": 2} {
+		if _, err := d.SQL.Exec(`UPDATE services SET last_seen_at = NOW() - make_interval(days => ?) WHERE id = ?`, days, ids[appUUID+"-pr-"+pr]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dom := range []string{"7.gestor.10.0.122.83.sslip.io", "9.gestor.10.0.122.83.sslip.io", "gestor.pi.gov.br"} {
+		if _, err := d.SQL.Exec(`INSERT INTO dns_records (domain) VALUES (?)`, dom); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	resources := []coolify.Resource{{UUID: appUUID, Type: "application", Name: "Gestor - App - V2",
+		Server: coolify.ServerRef{UUID: "srv-83", IP: "10.0.122.83"}, FQDNs: []string{"https://gestor.pi.gov.br"},
+		PreviewTemplate: "{{pr_id}}.gestor.10.0.122.83.sslip.io"}}
+	inv := service.NewCoolifyInventoryService(d.SQL)
+	sum, err := inv.Sync(ctx, resources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.PreviewsTrashed != 1 || sum.Matched != 1 {
+		t.Fatalf("summary = %+v, want PR #7 trashed and the app matched", sum)
+	}
+	trashed := func(q string, arg any) bool {
+		t.Helper()
+		var gone bool
+		if err := d.SQL.QueryRow(q, arg).Scan(&gone); err != nil {
+			t.Fatal(err)
+		}
+		return gone
+	}
+	for name, want := range map[string]bool{appUUID + "-pr-7": true, appUUID + "-pr-9": false, appUUID + "-pr-10": false, appUUID + "-111111111111": false} {
+		if got := trashed(`SELECT deleted_at IS NOT NULL FROM services WHERE id = ?`, ids[name]); got != want {
+			t.Errorf("service %s trashed = %v, want %v", name, got, want)
+		}
+	}
+	for dom, want := range map[string]bool{"7.gestor.10.0.122.83.sslip.io": true, "9.gestor.10.0.122.83.sslip.io": false, "gestor.pi.gov.br": false} {
+		if got := trashed(`SELECT deleted_at IS NOT NULL FROM dns_records WHERE domain = ?`, dom); got != want {
+			t.Errorf("dns %s trashed = %v, want %v", dom, got, want)
+		}
+	}
+	if again, err := inv.Sync(ctx, resources); err != nil || again.PreviewsTrashed != 0 {
+		t.Errorf("second sync trashed %d (%v), want 0", again.PreviewsTrashed, err)
+	}
+}

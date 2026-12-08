@@ -75,6 +75,8 @@ type Application struct {
 	EnvironmentID int64  `json:"environment_id"`
 	GitRepository string `json:"git_repository"`
 	GitBranch     string `json:"git_branch"`
+	// PreviewURLTemplate names a pull request's preview ("{{pr_id}}.{{domain}}").
+	PreviewURLTemplate string `json:"preview_url_template"`
 	// DockerComposeDomains maps a compose app's services to their domains
 	// ({"svc":{"domain":"https://a.x,http://b.x"}}). Coolify sends it as a
 	// JSON-encoded string; ComposeDomains decodes either form.
