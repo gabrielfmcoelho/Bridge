@@ -30,10 +30,13 @@ const dnsCols = `id, domain, has_https, situacao, responsavel, observacoes, crea
 // to), else the alias of one of the record's internal targets, else of an
 // external one (the team works from inside the network, so that view names
 // the proxy first), else "outros" when it has a target, "" when it has none.
-const dnsProxyExpr = `CASE WHEN dns_records.domain ~* '\.sslip\.io\.?(:[0-9]+)?$' THEN '` + models.ProxySslip + `' ELSE COALESCE(
+const dnsProxyExpr = `CASE WHEN ` + dnsSslipExpr + ` THEN '` + models.ProxySslip + `' ELSE COALESCE(
 	(SELECT a.alias FROM dns_proxy_aliases a WHERE a.target = ANY(string_to_array(lower(dns_records.obs_target), ', ')) ORDER BY a.alias LIMIT 1),
 	(SELECT a.alias FROM dns_proxy_aliases a WHERE a.target = ANY(string_to_array(lower(dns_records.ext_target), ', ')) ORDER BY a.alias LIMIT 1),
 	CASE WHEN dns_records.ext_target <> '' OR dns_records.obs_target <> '' THEN '` + models.ProxyOther + `' ELSE '' END) END`
+
+// dnsSslipExpr: the record is an sslip.io name (proxy "sslip.io").
+const dnsSslipExpr = `dns_records.domain ~* '\.sslip\.io\.?(:[0-9]+)?$'`
 
 // dnsLive keeps trashed records out of every live read.
 const dnsLive = "dns_records.deleted_at IS NULL"
@@ -142,8 +145,10 @@ func dnsWhere(ctx context.Context, f models.DNSFilter) ([]string, []any) {
 	case "30":
 		where = append(where, "cert_expires_at >= NOW() AND cert_expires_at < NOW() + INTERVAL '30 days'")
 	case "error":
-		// The name's own certificate, or the one of where it redirects to.
-		where = append(where, "(cert_error <> '' OR obs_redirect_error <> '')")
+		// The name's own certificate, or the one of where it redirects to. An
+		// sslip.io name spells an internal address no public CA signs: its
+		// error is expected (frontend certFailing).
+		where = append(where, "(cert_error <> '' OR obs_redirect_error <> '') AND NOT "+dnsSslipExpr)
 	case "unscanned":
 		where = append(where, "has_https = true AND cert_checked_at IS NULL")
 	}

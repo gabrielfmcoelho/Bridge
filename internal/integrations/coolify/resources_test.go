@@ -1,6 +1,9 @@
 package coolify
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestContainerKey(t *testing.T) {
 	cases := []struct{ name, key, uuid string }{
@@ -36,6 +39,26 @@ func TestPreviewID(t *testing.T) {
 	} {
 		if got := PreviewID(key); got != want {
 			t.Errorf("PreviewID(%q) = %q, want %q", key, got, want)
+		}
+	}
+}
+
+func TestPreviewDomains(t *testing.T) {
+	app := func(tpl string, fqdns ...string) Resource { return Resource{PreviewTemplate: tpl, FQDNs: fqdns} }
+	for name, c := range map[string]struct {
+		r    Resource
+		want []string
+	}{
+		// Gestor - App - V2: a fixed sslip.io name, whatever its two fqdns.
+		"literal template": {app("{{pr_id}}.gestor.10.0.122.83.sslip.io", "https://gestor.pi.gov.br,https://gestor.sead.pi.gov.br"),
+			[]string{"7.gestor.10.0.122.83.sslip.io"}},
+		"default template": {app("", "https://App.x.gov.br/api"), []string{"7.app.x.gov.br"}},
+		"one per fqdn":     {app("pr{{pr_id}}-{{domain}}", "https://a.x,http://b.x:8080"), []string{"pr7-a.x", "pr7-b.x"}},
+		"no fqdn":          {app("{{pr_id}}.{{domain}}"), nil},
+		"random part":      {app("{{random}}.{{domain}}", "https://a.x"), nil},
+	} {
+		if got := c.r.PreviewDomains("7"); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: PreviewDomains = %q, want %q", name, got, c.want)
 		}
 	}
 }

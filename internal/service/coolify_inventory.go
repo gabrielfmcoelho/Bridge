@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/integrations/coolify"
 	"github.com/gabrielfmcoelho/ssh-config-manager/internal/models"
@@ -22,6 +23,7 @@ type CoolifyInventorySummary struct {
 	ProjectsSet      int      `json:"projects_set"`      // services given a project by the mapping
 	HostsUUIDFilled  int      `json:"hosts_uuid_filled"` // hosts that gained their Coolify server uuid (by IP)
 	Renamed          int      `json:"renamed"`           // scanned containers given their Coolify name
+	PreviewsTrashed  int      `json:"previews_trashed"`  // closed PR previews moved to the trash, with their names
 	APIsLinked       int      `json:"apis_linked"`       // APIs linked to services through their URL's DNS
 	Unmatched        []string `json:"unmatched"`         // resources whose server has no Bridge host
 }
@@ -61,6 +63,7 @@ func NewCoolifyInventoryService(db *sql.DB) *CoolifyInventoryService {
 // the DNS→service links.
 func (s *CoolifyInventoryService) Sync(ctx context.Context, resources []coolify.Resource) (CoolifyInventorySummary, error) {
 	sum := CoolifyInventorySummary{Resources: len(resources), Unmatched: []string{}}
+	now := time.Now()
 	merged, err := s.services.MergeContainerDuplicates(ctx)
 	if err != nil {
 		return sum, err
@@ -148,6 +151,16 @@ func (s *CoolifyInventoryService) Sync(ctx context.Context, resources []coolify.
 			switch {
 			case coolify.PreviewID(c.Key) != "":
 				// A PR preview: the app's, but not the app's container.
+				if closedPreview(c, now) {
+					trashed, err := s.trashPreview(ctx, r, c)
+					if err != nil {
+						return sum, err
+					}
+					if trashed {
+						sum.PreviewsTrashed++
+					}
+					continue
+				}
 				previewIDs = append(previewIDs, c.ID)
 				if err := rename(c); err != nil {
 					return sum, err
@@ -227,6 +240,45 @@ func coolifyName(r coolify.Resource, key string) string {
 		return r.Name + " · " + strings.TrimSuffix(key, "-"+r.UUID)
 	}
 	return r.Name
+}
+
+// previewGrace is how long a PR preview stays offline before the sync takes
+// its merge request for closed: Coolify removes the container with the MR,
+// and a host's scan marks it offline.
+const previewGrace = 7 * 24 * time.Hour
+
+func closedPreview(c store.CoolifyContainer, now time.Time) bool {
+	return c.Status == "offline" && c.LastSeenAt != nil && now.Sub(*c.LastSeenAt) >= previewGrace
+}
+
+// trashPreview moves a closed preview's container and the DNS names Coolify
+// gave it (Resource.PreviewDomains) to the trash, where an admin can restore
+// them. False when the container was already gone.
+// shortcut: a compose app's member previews ("<svc>-<uuid>-pr-7") keep their
+// names, which the API doesn't give per member; trash those by hand.
+// shortcut: a reopened MR gets a new container row, but its name stays in
+// the trash (scans never recreate a trashed record); restore it by hand.
+func (s *CoolifyInventoryService) trashPreview(ctx context.Context, r coolify.Resource, c store.CoolifyContainer) (bool, error) {
+	trashed, err := s.services.Trash(ctx, c.ID)
+	if err != nil || !trashed {
+		return trashed, err
+	}
+	pr := coolify.PreviewID(c.Key)
+	if c.Key != r.UUID+"-pr-"+pr {
+		return true, nil
+	}
+	for _, d := range r.PreviewDomains(pr) {
+		id, found, inTrash, err := s.dns.IDByDomain(ctx, d)
+		if err != nil {
+			return true, err
+		}
+		if found && !inTrash {
+			if err := s.dns.Delete(ctx, id); err != nil {
+				return true, err
+			}
+		}
+	}
+	return true, nil
 }
 
 // mappedProject is the Bridge project for a Coolify project/environment: an

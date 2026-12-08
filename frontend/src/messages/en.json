@@ -1263,7 +1263,7 @@
     "authPickDefault": "With both a password and a key, pick the default auth method.",
     "syncCoolify": "Sync from Coolify",
     "syncCoolifyRunning": "Reading Coolify applications, stacks and databases…",
-    "coolifySyncDone": "{resources} resources: {matched} matched to containers, {created} created offline, {merged} redeploy copies merged, {projects} services got a project, {dns} domains linked to services, {apis} APIs linked",
+    "coolifySyncDone": "{resources} resources: {matched} matched to containers, {created} created offline, {merged} redeploy copies merged, {projects} services got a project, {dns} domains linked to services, {apis} APIs linked, {previews} closed previews trashed",
     "coolifyUnmatched": "No Bridge host for: {names}"
   },
   "dns": {
@@ -1328,7 +1328,7 @@
       "certExpiring": "Expiring",
       "certExpiringHint": "Certificate expires within 30 days",
       "certError": "TLS error",
-      "certErrorHint": "Certificate untrusted or unreachable",
+      "certErrorHint": "Certificate untrusted or unreachable. sslip.io names don't count: they point at an internal address, which gets no public certificate.",
       "noHttps": "No HTTPS",
       "orphan": "Unlinked",
       "orphanHint": "No host, service or project",
@@ -1969,6 +1969,8 @@
       "time": "Time",
       "timezone": "Timezone",
       "timezoneHint": "IANA name, such as America/Fortaleza.",
+      "syncCoolify": "Sync from Coolify",
+      "syncCoolifyHint": "Names, projects and domains of Coolify's resources. PR previews offline for 7 days go to the trash with their names. Runs before the DNS scan.",
       "scanDns": "Scan DNS records",
       "scanDnsHint": "Targets, HTTP status, certificates and redirects of every record.",
       "scanHosts": "Scan hosts",

@@ -132,6 +132,18 @@ func (r *ServiceRepo) CreateCoolifyPlaceholder(ctx context.Context, hostID int64
 	return id, tx.Commit()
 }
 
+// Trash moves a service to the trash (deleted_at), like the redeploy copies
+// MergeInto folds; an admin can restore it. False when it already was.
+func (r *ServiceRepo) Trash(ctx context.Context, id int64) (bool, error) {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE services SET deleted_at = CURRENT_TIMESTAMP WHERE id = ? AND deleted_at IS NULL`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // SetProjectIfEmpty gives a service a project only when it has none: a
 // project chosen by hand always wins over the Coolify mapping.
 func (r *ServiceRepo) SetProjectIfEmpty(ctx context.Context, id, projectID int64) (bool, error) {
