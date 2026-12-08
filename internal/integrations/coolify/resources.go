@@ -122,10 +122,20 @@ func isPlaceholderRepo(repo string) bool {
 	return r == "coollabsio/coolify" || strings.HasSuffix(r, "/coollabsio/coolify") || strings.HasSuffix(r, ":coollabsio/coolify")
 }
 
-// containerName: optional role prefix, the 24-char resource uuid, optional
-// deploy timestamp — 12 digits, or 20261013T214301 since Coolify 4.4 (Sentinel
-// lowercases names, hence [tT]).
-var containerName = regexp.MustCompile(`^(?:(.+)-)?([a-z0-9]{24})(?:-(\d{12}|\d{8}[tT]\d{6}))?$`)
+// containerName: optional role prefix, the 24-char resource uuid, then
+// either a deploy timestamp — 12 digits, or 20261013T214301 since Coolify 4.4
+// (Sentinel lowercases names, hence [tT]) — or a pull request's preview
+// ("-pr-7", kept in the key: the preview is a row of its own).
+var containerName = regexp.MustCompile(`^(?:(.+)-)?([a-z0-9]{24})(?:-(\d{12}|\d{8}[tT]\d{6})|(-pr-\d+))?$`)
+
+// PreviewID is the pull request number of a preview container's key
+// ("<uuid>-pr-7" → "7"), "" for any other key.
+func PreviewID(key string) string {
+	if m := containerName.FindStringSubmatch(key); m != nil && m[4] != "" {
+		return strings.TrimPrefix(m[4], "-pr-")
+	}
+	return ""
+}
 
 // dbProxy: the container Coolify runs to expose a database's public port.
 var dbProxy = regexp.MustCompile(`^([a-z0-9]{24})-proxy$`)
@@ -140,7 +150,9 @@ var swarmTask = regexp.MustCompile(`^(.+\.[a-z0-9]+)\.[a-z0-9]{25}$`)
 // A database's public-port proxy ("<uuid>-proxy") keeps its name as key (its
 // own row, not the database's) but carries the database's uuid. A Swarm task
 // container drops its task id the same way ("sead_mrea.1.<task>" →
-// "sead_mrea.1"), uuid "". Other names come back unchanged with uuid "".
+// "sead_mrea.1"), uuid "". A preview ("<uuid>-pr-7") keeps its name as key
+// and carries its application's uuid. Other names come back unchanged with
+// uuid "".
 func ContainerKey(name string) (key, uuid string) {
 	if m := dbProxy.FindStringSubmatch(name); m != nil {
 		return name, m[1]
@@ -153,7 +165,7 @@ func ContainerKey(name string) (key, uuid string) {
 		return name, ""
 	}
 	if m[1] == "" {
-		return m[2], m[2]
+		return m[2] + m[4], m[2]
 	}
-	return m[1] + "-" + m[2], m[2]
+	return m[1] + "-" + m[2] + m[4], m[2]
 }

@@ -2379,4 +2379,11 @@ var migrationsPostgres = []string{
 	ON CONFLICT DO NOTHING;
 	INSERT INTO role_permissions (role, permission) VALUES ('editor', 'gateway.view'), ('admin', 'gateway.view')
 	ON CONFLICT DO NOTHING;`,
+
+	// Version 143: the Coolify sync made a DNS record of an fqdn that was an
+	// IP ("10.0.122.89"); it no longer does. Those records go to the trash
+	// (recoverable there); an IP someone typed in is left alone.
+	`UPDATE dns_records SET deleted_at = CURRENT_TIMESTAMP
+	WHERE deleted_at IS NULL AND observacoes LIKE 'Coolify:%'
+		AND domain ~ '^[0-9]{1,3}(\.[0-9]{1,3}){3}$';`,
 }

@@ -93,7 +93,7 @@ are `(asset_type, asset_id, entidade_id, relation)` with
 Postgres only (`internal/database/dialect.go`); `SSHCM_DB_DSN` is required.
 Migrations are Go string literals appended to the `migrationsPostgres` slice
 in `internal/database/migrations_postgres.go`, one `// Version N` comment
-per element, currently at **v142**. Use idempotent idioms:
+per element, currently at **v143**. Use idempotent idioms:
 `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`,
 `INSERT ... ON CONFLICT DO NOTHING`.
 A test about one migration must find it **by its content**, never as "the last
@@ -609,11 +609,18 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   `dns_proxy_aliases` (target → alias, several targets per alias; `GET`/`PUT
   /api/dns/proxy-aliases`, admin writes, edited from the DNS list's bulk menu)
   names the entry point behind a target. `proxy` on every DNS read is computed
-  in SQL (`dnsProxyExpr`): alias of an internal target, else of an external
+  in SQL (`dnsProxyExpr`): `sslip.io` (`models.ProxySslip`) for an sslip.io
+  name, before any alias (it reaches the address it spells, no proxy in
+  front), else alias of an internal target, else of an external
   one (the team's choice: they work from inside), else `outros` (`models.ProxyOther`) when the record has a target, `""`
   when it resolved nowhere. Never stored, so an alias edit re-labels every
-  record at once. `?proxy=` filters by alias, `outros` or `none`; the aliases
-  `outros` / `none` are reserved.
+  record at once. `?proxy=` filters by alias, `sslip.io`, `outros` or `none`;
+  the aliases `sslip.io` / `outros` / `none` are reserved.
+  sslip.io names are never looked up (`service.SpelledIP`, in `resolveWith`):
+  the target is the address the name spells (`a.b.c.d` or `a-b-c-d` before
+  `.sslip.io`) and the HTTP / cert probes dial it — the FortiGate answers its
+  block page (208.91.112.55) for sslip.io from the Bridge server. The Coolify
+  DNS sync skips an fqdn that is an IP (v143 trashed the ones it had made).
 - Proxies and gateways in the topology (`internal/api/graph_handlers.go`,
   `frontend/src/lib/topology.ts`): a host whose address (`hostname`) is a proxy
   alias's target **is** that proxy — no field marks it. Its graph node carries
@@ -678,6 +685,13 @@ element" of the slice — the next migration breaks that test (v99's did when v1
   database, "<stack> · <member>" for a stack's part, "<db> · proxy" for a
   database proxy, the same rule as placeholders. `RenameIf` only renames while
   the name is unchanged; a scan never rewrites a nickname.
+  A pull request's preview container (`<uuid>-pr-7`, `<member>-<uuid>-pr-7`;
+  `coolify.ContainerKey` keeps `-pr-7` in the key, `PreviewID`) is a row of
+  its own with its app's uuid: the sync stamps the app's fields (no branch: the
+  API doesn't give the MR's) and mapped project, names it "<app> · PR #7", and
+  leaves it out of the app's matched / placeholder decision and of the app's
+  domain links (`ServiceIDsForCoolify`). Its sslip.io name comes from the scan
+  (Traefik labels), not from Coolify: the API lists no previews.
 - Daily routines (`internal/api/routines.go`, Settings › Rotinas, admin): once
   a day at a set time in a set timezone (default 04:00 America/Fortaleza)
   Bridge runs the DNS scan and starts a background scan run over the hosts

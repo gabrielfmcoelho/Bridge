@@ -1,6 +1,7 @@
 package coolify
 
 import (
+	"net"
 	"net/url"
 	"sort"
 	"strings"
@@ -28,6 +29,7 @@ const masterIP = "host.docker.internal"
 // once keeps its first server/source. HTTPS is true for every real domain:
 // Coolify's fqdn scheme is often plain http even when the proxy serves TLS, so
 // only the auto-generated *.sslip.io names follow the scheme.
+// An fqdn that is an IP (http://10.0.122.89:9080) is skipped.
 // The master server's IP is replaced by masterHost (the coolify_base_url host).
 func DomainRefs(apps []Application, svcs []Service, masterHost string) []DomainRef {
 	var out []DomainRef
@@ -50,6 +52,9 @@ func DomainRefs(apps []Application, svcs []Service, masterHost string) []DomainR
 				continue
 			}
 			host := strings.ToLower(u.Hostname())
+			if net.ParseIP(host) != nil {
+				continue // an address, not a name: no DNS record
+			}
 			https := u.Scheme == "https" || !strings.HasSuffix(host, ".sslip.io")
 			if i, ok := idx[host]; ok {
 				out[i].HTTPS = out[i].HTTPS || https

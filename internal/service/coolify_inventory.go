@@ -46,8 +46,9 @@ func NewCoolifyInventoryService(db *sql.DB) *CoolifyInventoryService {
 // Sync, unscoped (the caller must be admin):
 //  1. folds redeploy copies into their live row;
 //  2. per resource, stamps project/environment/stack/repo on the containers
-//     carrying its uuid, or creates offline placeholders on its host when no
-//     scan has seen it (a stack: one per member) — a placeholder is folded into
+//     carrying its uuid (a PR preview's too, without the branch), or creates
+//     offline placeholders on its host when no scan has seen it (a stack: one
+//     per member; a preview never stands for the app) — a placeholder is folded into
 //     the real row once a scan finds the container;
 //     A scanned container still named after itself (its name holds the
 //     resource uuid: no person typed it) takes the resource's name;
@@ -105,29 +106,70 @@ func (s *CoolifyInventoryService) Sync(ctx context.Context, resources []coolify.
 			}
 		}
 
-		var ids []int64
+		rename := func(c store.CoolifyContainer) error {
+			if name := coolifyName(r, c.Key); strings.Contains(c.Nickname, r.UUID) && name != c.Nickname {
+				renamed, err := s.services.RenameIf(ctx, c.ID, c.Nickname, name)
+				if err != nil {
+					return err
+				}
+				if renamed {
+					sum.Renamed++
+				}
+			}
+			return nil
+		}
+		projectID := mappedProject(mapping, r.Project, r.Environment)
+		stamp := func(ids []int64, f store.CoolifyFields) error {
+			for _, id := range ids {
+				changed, err := s.services.SetCoolifyFields(ctx, id, f)
+				if err != nil {
+					return err
+				}
+				if changed {
+					sum.Updated++
+				}
+				if projectID != 0 {
+					set, err := s.services.SetProjectIfEmpty(ctx, id, projectID)
+					if err != nil {
+						return err
+					}
+					if set {
+						sum.ProjectsSet++
+					}
+				}
+			}
+			return nil
+		}
+
+		var ids, previewIDs []int64
 		matches := byUUID[r.UUID]
 		var real, placeholders []store.CoolifyContainer
 		for _, c := range matches {
-			if c.Placeholder() {
+			switch {
+			case coolify.PreviewID(c.Key) != "":
+				// A PR preview: the app's, but not the app's container.
+				previewIDs = append(previewIDs, c.ID)
+				if err := rename(c); err != nil {
+					return sum, err
+				}
+			case c.Placeholder():
 				placeholders = append(placeholders, c)
-			} else {
+			default:
 				real = append(real, c)
 			}
+		}
+		pf := f
+		pf.GitBranch = "" // a preview runs the MR's branch, which the API doesn't give
+		if err := stamp(previewIDs, pf); err != nil {
+			return sum, err
 		}
 		switch {
 		case len(real) > 0:
 			sum.Matched++
 			for _, c := range real {
 				ids = append(ids, c.ID)
-				if name := coolifyName(r, c.Key); strings.Contains(c.Nickname, r.UUID) && name != c.Nickname {
-					renamed, err := s.services.RenameIf(ctx, c.ID, c.Nickname, name)
-					if err != nil {
-						return sum, err
-					}
-					if renamed {
-						sum.Renamed++
-					}
+				if err := rename(c); err != nil {
+					return sum, err
 				}
 			}
 			if len(placeholders) > 0 {
@@ -161,24 +203,8 @@ func (s *CoolifyInventoryService) Sync(ctx context.Context, resources []coolify.
 			}
 		}
 
-		projectID := mappedProject(mapping, r.Project, r.Environment)
-		for _, id := range ids {
-			changed, err := s.services.SetCoolifyFields(ctx, id, f)
-			if err != nil {
-				return sum, err
-			}
-			if changed {
-				sum.Updated++
-			}
-			if projectID != 0 {
-				set, err := s.services.SetProjectIfEmpty(ctx, id, projectID)
-				if err != nil {
-					return sum, err
-				}
-				if set {
-					sum.ProjectsSet++
-				}
-			}
+		if err := stamp(ids, f); err != nil {
+			return sum, err
 		}
 	}
 
@@ -188,8 +214,12 @@ func (s *CoolifyInventoryService) Sync(ctx context.Context, resources []coolify.
 // coolifyName is how a container of resource r reads in Bridge, from its
 // normalized key: the resource's name for an application or a database
 // ("<uuid>"), "<name> · <member>" for a stack's part ("<member>-<uuid>"),
-// "<name> · proxy" for a database's public proxy ("<uuid>-proxy").
+// "<name> · proxy" for a database's public proxy ("<uuid>-proxy"), and
+// either of the first two plus " · PR #7" for a preview ("<uuid>-pr-7").
 func coolifyName(r coolify.Resource, key string) string {
+	if pr := coolify.PreviewID(key); pr != "" {
+		return coolifyName(r, strings.TrimSuffix(key, "-pr-"+pr)) + " · PR #" + pr
+	}
 	switch {
 	case key == r.UUID+"-proxy":
 		return r.Name + " · proxy"
