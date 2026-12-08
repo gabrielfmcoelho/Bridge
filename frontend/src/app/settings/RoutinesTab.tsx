@@ -31,11 +31,12 @@ function RoutinesForm({ saved }: { saved: RoutineSettings }) {
   const [enabled, setEnabled] = useState(saved.enabled);
   const [time, setTime] = useState(saved.time);
   const [timezone, setTimezone] = useState(saved.timezone);
+  const [syncCoolify, setSyncCoolify] = useState(saved.sync_coolify);
   const [scanDNS, setScanDNS] = useState(saved.scan_dns);
   const [scanHosts, setScanHosts] = useState(saved.scan_hosts);
 
   const save = useMutation({
-    mutationFn: () => routinesAPI.update({ enabled, time, timezone: timezone.trim(), scan_dns: scanDNS, scan_hosts: scanHosts }),
+    mutationFn: () => routinesAPI.update({ enabled, time, timezone: timezone.trim(), sync_coolify: syncCoolify, scan_dns: scanDNS, scan_hosts: scanHosts }),
     onSuccess: (s) => {
       qc.setQueryData(["settings", "routines"], s);
       flag({ appearance: "success", title: t("settings.routines.saved") });
@@ -61,6 +62,10 @@ function RoutinesForm({ saved }: { saved: RoutineSettings }) {
             onChange={(e) => setTimezone(e.target.value)} placeholder="America/Fortaleza" className="font-mono" />
         </div>
         <div className="space-y-2">
+          <div>
+            <Checkbox label={t("settings.routines.syncCoolify")} checked={syncCoolify} onChange={setSyncCoolify} />
+            <p className="mt-1 text-xs text-[var(--text-muted)]">{t("settings.routines.syncCoolifyHint")}</p>
+          </div>
           <div>
             <Checkbox label={t("settings.routines.scanDns")} checked={scanDNS} onChange={setScanDNS} />
             <p className="mt-1 text-xs text-[var(--text-muted)]">{t("settings.routines.scanDnsHint")}</p>

@@ -100,6 +100,10 @@ test("redirect: a sound certificate whose name redirects to a site with a bad on
   // Its own problem comes first.
   assert.equal(certState({ ...sound, cert_error: "x509: unknown authority", obs_redirect_error: bad }, now), "untrusted");
   assert.equal(certState({ ...sound, cert_expires_at: "2026-11-01T00:00:00Z", obs_redirect_error: bad }, now), "expired");
+  // An sslip.io name's untrusted certificate is expected: shown, not counted.
+  const sslip = { ...sound, cert_error: "x509: certificate is valid for traefik.default", proxy: "sslip.io" };
+  assert.equal(certState(sslip, now), "untrusted");
+  assert.equal(matchesCertFilter(sslip, "error", now), false);
   // A record with no https of its own still shows it.
   assert.equal(certState({ has_https: false, cert_checked_at: null, cert_expires_at: null, cert_error: "", obs_redirect_error: bad }, now), "redirect");
 });

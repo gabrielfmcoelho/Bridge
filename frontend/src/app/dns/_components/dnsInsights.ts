@@ -39,7 +39,7 @@ export function dnsInsights(records: DNSRecord[], t: T, certOf: CertOf): DnsInsi
     { key: "total", label: t("dns.totalDns"), icon: "globeMeridian", color: "success", value: records.length, hint: t("dns.kpi.httpsCount", { count: String(https) }) },
     { key: "certExpiring", label: t("dns.kpi.certExpiring"), icon: "clock", color: "warning", value: expiring, hint: t("dns.kpi.certExpiringHint"), filter: { cert: "30" } },
     { key: "certExpired", label: t("dns.certExpired"), icon: "alert", color: "danger", value: n((d) => certOf(d) === "expired"), filter: { cert: "expired" } },
-    { key: "certError", label: t("dns.kpi.certError"), icon: "alert", color: "danger", value: n((d) => !!d.cert_error || !!d.obs_redirect_error), hint: t("dns.kpi.certErrorHint"), filter: { cert: "error" } },
+    { key: "certError", label: t("dns.kpi.certError"), icon: "alert", color: "danger", value: n((d) => (!!d.cert_error || !!d.obs_redirect_error) && d.proxy !== "sslip.io"), hint: t("dns.kpi.certErrorHint"), filter: { cert: "error" } },
     { key: "unscanned", label: t("dns.certUnscanned"), icon: "scan", color: "info", value: n((d) => certOf(d) === "unscanned"), filter: { cert: "unscanned" } },
     { key: "noHttps", label: t("dns.kpi.noHttps"), icon: "lock", color: "warning", value: records.length - https, hint: pct(records.length - https), filter: { has_https: "no" } },
     { key: "noHost", label: t("dns.kpi.noHost"), icon: "server", color: "warning", value: n((d) => !d.host_ids?.length), hint: t("dns.kpi.noHostHint"), filter: { has_hosts: "no" } },

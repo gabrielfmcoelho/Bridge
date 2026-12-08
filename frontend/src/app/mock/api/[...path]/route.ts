@@ -582,7 +582,7 @@ function pickOffering(body: OfferingBody): Partial<Offering> {
   return out;
 }
 
-let mockRoutines = { enabled: false, time: "04:00", timezone: "America/Fortaleza", scan_dns: true, scan_hosts: true, last_day: "", last_result: "" };
+let mockRoutines = { enabled: false, time: "04:00", timezone: "America/Fortaleza", sync_coolify: true, scan_dns: true, scan_hosts: true, last_day: "", last_result: "" };
 
 // ── DNS proxy aliases ─────────────────────────────────────────────────────
 // ponytail: module state, not in db — a mock reset keeps the edited list.

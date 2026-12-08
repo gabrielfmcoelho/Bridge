@@ -201,6 +201,8 @@ func TestDNSRepo_CertFilter(t *testing.T) {
 		{"g-unreachable.com", "NULL", "NOW()", "dial tcp: i/o timeout", true},
 		{"h-unscanned.com", "NULL", "NULL", "", true},
 		{"i-http-only.com", "NULL", "NULL", "", false},
+		// An internal sslip.io name with no public certificate: expected, not an error.
+		{"j.10.0.0.1.sslip.io", "NULL", "NOW()", "dial tcp 10.0.0.1:443: connect: connection refused", true},
 	}
 	for _, s := range seeds {
 		if _, err := d.SQL.Exec(
@@ -225,7 +227,7 @@ func TestDNSRepo_CertFilter(t *testing.T) {
 		"30":        "b-soon.com c-week-edge.com d-past-week.com e-month-edge.com",
 		"error":     "a-expired.com g-unreachable.com",
 		"unscanned": "h-unscanned.com",
-		"":          "a-expired.com b-soon.com c-week-edge.com d-past-week.com e-month-edge.com f-far.com g-unreachable.com h-unscanned.com i-http-only.com",
+		"":          "a-expired.com b-soon.com c-week-edge.com d-past-week.com e-month-edge.com f-far.com g-unreachable.com h-unscanned.com i-http-only.com j.10.0.0.1.sslip.io",
 	} {
 		got, err := repo.ListFiltered(ctx, models.DNSFilter{Cert: cert, SortBy: "domain"})
 		if err != nil {

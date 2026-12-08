@@ -17,9 +17,10 @@ import (
 )
 
 // Daily routines: once a day, at a set time, Bridge runs the scans people
-// otherwise start by hand — the DNS scan (targets, HTTP status, certificates,
-// redirects) and a background scan of every host it can log in to. Off until
-// an admin turns it on (Settings › Rotinas).
+// otherwise start by hand — the Coolify sync (names, projects, closed PR
+// previews), the DNS scan (targets, HTTP status, certificates, redirects) and
+// a background scan of every host it can log in to. Off until an admin turns
+// it on (Settings › Rotinas).
 //
 // One goroutine ticks every 30 s. A day is run once: the instance that first
 // writes today's date into app_settings (an atomic claim) does it, so several
@@ -37,17 +38,19 @@ const (
 // RoutineSettings is what an admin sets. Time is "HH:MM" in Timezone (an IANA
 // name). LastDay and LastResult are read-only.
 type RoutineSettings struct {
-	Enabled    bool   `json:"enabled"`
-	Time       string `json:"time"`
-	Timezone   string `json:"timezone"`
-	ScanDNS    bool   `json:"scan_dns"`
-	ScanHosts  bool   `json:"scan_hosts"`
-	LastDay    string `json:"last_day"`
-	LastResult string `json:"last_result"`
+	Enabled     bool   `json:"enabled"`
+	Time        string `json:"time"`
+	Timezone    string `json:"timezone"`
+	SyncCoolify bool   `json:"sync_coolify"`
+	ScanDNS     bool   `json:"scan_dns"`
+	ScanHosts   bool   `json:"scan_hosts"`
+	LastDay     string `json:"last_day"`
+	LastResult  string `json:"last_result"`
 }
 
 func defaultRoutineSettings() RoutineSettings {
-	return RoutineSettings{Time: "04:00", Timezone: "America/Fortaleza", ScanDNS: true, ScanHosts: true}
+	// Settings saved before sync_coolify existed decode over these: it starts on.
+	return RoutineSettings{Time: "04:00", Timezone: "America/Fortaleza", SyncCoolify: true, ScanDNS: true, ScanHosts: true}
 }
 
 // routineClock parses the settings' time of day and zone.
@@ -98,12 +101,24 @@ func (rt *routines) settings(ctx context.Context) RoutineSettings {
 	return s
 }
 
-// run does the routine's work and stores what it did. The DNS scan runs to
-// the end here; the host scan is a background run like any other (Hosts ›
-// scans), which this only starts.
+// run does the routine's work and stores what it did. The Coolify sync goes
+// first (the DNS scan then sees the names it links), and it and the DNS scan
+// run to the end here; the host scan is a background run like any other
+// (Hosts › scans), which this only starts.
 func (rt *routines) run(ctx context.Context, s RoutineSettings) string {
 	ctx = store.WithSystemScope(ctx)
 	var parts []string
+	if s.SyncCoolify {
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		res, err := runCoolifySync(cctx, rt.db, service.NewDNSService(rt.db.SQL))
+		cancel()
+		part := fmt.Sprintf("Coolify: %d resources, %d renamed, %d given a project, %d closed previews trashed, %d domains added",
+			res.Resources, res.Renamed, res.ProjectsSet, res.PreviewsTrashed, res.DNS.Created)
+		if err != nil {
+			part = "Coolify: " + err.Error()
+		}
+		parts = append(parts, part)
+	}
 	if s.ScanDNS {
 		dctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 		sum, err := service.NewDNSService(rt.db.SQL).ScanCerts(dctx)
@@ -187,7 +202,7 @@ type routineHandlers struct {
 // handleGet godoc
 //
 //	@Summary		Daily routines
-//	@Description	Admin. The daily routine's settings: on or off, the time of day (HH:MM) and its timezone (IANA), whether it scans DNS and hosts, and the day and outcome of its last run.
+//	@Description	Admin. The daily routine's settings: on or off, the time of day (HH:MM) and its timezone (IANA), whether it syncs Coolify and scans DNS and hosts, and the day and outcome of its last run.
 //	@Tags			settings
 //	@Produce		json
 //	@Success		200	{object}	RoutineSettings

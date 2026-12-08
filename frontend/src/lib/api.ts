@@ -862,6 +862,7 @@ export type RoutineSettings = {
   enabled: boolean;
   time: string;
   timezone: string;
+  sync_coolify: boolean;
   scan_dns: boolean;
   scan_hosts: boolean;
   last_day: string;
@@ -2858,6 +2859,8 @@ export interface CoolifyDNSSyncSummary { found: number; created: number; existin
 export interface CoolifyInventorySummary {
   resources: number; matched: number; created: number; updated: number; merged_duplicates: number;
   projects_set: number; hosts_uuid_filled: number; apis_linked: number; unmatched: string[];
+  /** Closed PR previews (offline 7+ days) moved to the trash with their names. */
+  previews_trashed: number;
   dns: CoolifyDNSSyncSummary;
 }
 
