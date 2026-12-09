@@ -3465,6 +3465,11 @@ definitions:
         items:
           type: integer
         type: array
+      source_url:
+        description: |-
+          SourceURL: where a refetch reads the spec (http/https). Editable so an API whose
+          origin moved keeps refetching.
+        type: string
       urls:
         items:
           $ref: '#/definitions/models.APICatalogURL'
