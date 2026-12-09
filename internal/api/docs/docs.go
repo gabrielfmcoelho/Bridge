@@ -27543,6 +27543,10 @@ const docTemplate = `{
                         "type": "integer"
                     }
                 },
+                "source_url": {
+                    "description": "SourceURL: where a refetch reads the spec (http/https). Editable so an API whose\norigin moved keeps refetching.",
+                    "type": "string"
+                },
                 "urls": {
                     "type": "array",
                     "items": {

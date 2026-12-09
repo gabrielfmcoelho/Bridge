@@ -415,6 +415,40 @@ func TestCatalog_ExtraURLs(t *testing.T) {
 	}
 }
 
+// source_url (where a refetch reads the spec) is editable: an API whose origin moved
+// (old sslip name removed) keeps refetching. Omitted keeps it; it must be http(s).
+func TestCatalog_UpdateSourceURL(t *testing.T) {
+	e := newCatalogEnv(t)
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("name", "Origem movida")
+	fw, _ := mw.CreateFormFile("spec", "spec.yaml")
+	io.WriteString(fw, testOpenAPI30)
+	mw.Close()
+	req, _ := http.NewRequest(http.MethodPost, e.server.URL+"/api/api-catalog/import/upload", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusCreated {
+		t.Fatalf("upload: %v %d %s", err, resp.StatusCode, readBody(resp))
+	}
+	id := itoa(int64(decodeObj(t, resp)["id"].(float64)))
+	get := func() map[string]any { return decodeObj(t, e.do(http.MethodGet, "/api/api-catalog/"+id, "")) }
+
+	if resp := e.do(http.MethodPut, "/api/api-catalog/"+id, `{"source_url":" http://10.0.122.91:8001/openapi.json "}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("set source_url = %d %s", resp.StatusCode, readBody(resp))
+	}
+	if a := get(); a["source_url"] != "http://10.0.122.91:8001/openapi.json" {
+		t.Errorf("source_url = %v", a["source_url"])
+	}
+	e.do(http.MethodPut, "/api/api-catalog/"+id, `{"description":"outra"}`)
+	if a := get(); a["source_url"] != "http://10.0.122.91:8001/openapi.json" {
+		t.Errorf("source_url lost on a partial update: %v", a["source_url"])
+	}
+	if resp := e.do(http.MethodPut, "/api/api-catalog/"+id, `{"source_url":"ftp://x/openapi.json"}`); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("ftp source_url = %d, want 400", resp.StatusCode)
+	}
+}
+
 func TestCatalog_UpdateIsPartial(t *testing.T) {
 	e := newCatalogEnv(t)
 	var buf bytes.Buffer

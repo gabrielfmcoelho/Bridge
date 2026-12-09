@@ -473,11 +473,11 @@ func (r *APICatalogRepo) ByScopePrefix(ctx context.Context, prefix string) (id i
 	return id, specHash, err
 }
 
-// UpdateMeta renames / re-describes a catalog row and updates base_url + docs_url
-// (the spec itself is untouched — use UpdateSpec for that).
+// UpdateMeta renames / re-describes a catalog row and updates base_url, docs_url and
+// source_url (the spec itself is untouched — use UpdateSpec for that).
 // APIMeta is the editable metadata UpdateMeta writes, every field at once.
 type APIMeta struct {
-	Name, Description, UseCases, Origem, Fornecedor, BaseURL, DocsURL string
+	Name, Description, UseCases, Origem, Fornecedor, BaseURL, DocsURL, SourceURL string
 }
 
 func (r *APICatalogRepo) UpdateMeta(ctx context.Context, id int64, m APIMeta) error {
@@ -489,9 +489,9 @@ func (r *APICatalogRepo) UpdateMeta(ctx context.Context, id int64, m APIMeta) er
 	}
 	vis, vargs := VisibleExpr(ctx, AssetAPICatalog, "api_catalog.id")
 	_, err := r.db.ExecContext(ctx,
-		`UPDATE api_catalog SET name = ?, description = ?, use_cases = ?, origem = ?, fornecedor = ?, base_url = ?, docs_url = ?, updated_at = CURRENT_TIMESTAMP
+		`UPDATE api_catalog SET name = ?, description = ?, use_cases = ?, origem = ?, fornecedor = ?, base_url = ?, docs_url = ?, source_url = ?, updated_at = CURRENT_TIMESTAMP
 		WHERE id = ? AND deleted_at IS NULL AND `+vis,
-		append([]any{m.Name, m.Description, m.UseCases, m.Origem, m.Fornecedor, m.BaseURL, m.DocsURL, id}, vargs...)...)
+		append([]any{m.Name, m.Description, m.UseCases, m.Origem, m.Fornecedor, m.BaseURL, m.DocsURL, m.SourceURL, id}, vargs...)...)
 	return err
 }
 
