@@ -124,7 +124,9 @@ func newSession(client *ssh.Client) (*scanSession, error) {
 
 // loginsServicesPortsScript is session 3: logins, services, service details and
 // listening ports. last -500 gives per-user grouping headroom for hosts where
-// one busy account dominates.
+// one busy account dominates. Ports: every one (a Coolify host listens on 30+;
+// a cap of 20 dropped the rest and every service behind them), the process
+// taken from whichever field holds users:(( — the 6th in ss's output.
 func loginsServicesPortsScript(delim2 string) string {
 	return strings.Join([]string{
 		scanPath,
@@ -134,7 +136,7 @@ func loginsServicesPortsScript(delim2 string) string {
 		`echo '` + delim2 + `'`,
 		`ps aux 2>/dev/null | grep -E '(nginx|apache|httpd|php-fpm|node|python|java|postgres|mysql|mariadb|redis|mongo|caddy|haproxy|traefik|pm2|gunicorn|uvicorn|supervisord)' | grep -v grep | awk '{printf "%s  CPU:%.1f%%  MEM:%.1f%%  RSS:%sMB\n", $11, $3, $4, int($6/1024)}' | head -15`,
 		`echo '` + delim2 + `'`,
-		`ss -tlnp 2>/dev/null | awk 'NR>1{split($4,a,":"); port=a[length(a)]; proc=$7; gsub(/.*users:\(\("/,"",proc); gsub(/".*/,"",proc); if(port+0>0) print port " " proc}' | sort -n -u | head -20`,
+		`ss -tlnp 2>/dev/null | awk 'NR>1{split($4,a,":"); port=a[length(a)]; proc=""; for(i=5;i<=NF;i++) if($i ~ /^users:/) proc=$i; gsub(/.*users:\(\("/,"",proc); gsub(/".*/,"",proc); if(port+0>0) print port " " proc}' | sort -n -u | head -1000`,
 	}, "; ")
 }
 
