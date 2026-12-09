@@ -6,7 +6,7 @@ import (
 )
 
 func TestFilter_All_Unchanged(t *testing.T) {
-	ps, err := Parse([]byte(openapi30YAML))
+	ps, err := Parse([]byte(openapi30YAML), "")
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -20,7 +20,7 @@ func TestFilter_All_Unchanged(t *testing.T) {
 }
 
 func TestFilter_Operations(t *testing.T) {
-	ps, err := Parse([]byte(openapi30YAML))
+	ps, err := Parse([]byte(openapi30YAML), "")
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -38,7 +38,7 @@ func TestFilter_Operations(t *testing.T) {
 }
 
 func TestFilter_Tags(t *testing.T) {
-	ps, err := Parse([]byte(openapi30YAML))
+	ps, err := Parse([]byte(openapi30YAML), "")
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}

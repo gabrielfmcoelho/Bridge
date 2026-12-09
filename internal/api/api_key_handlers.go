@@ -1233,7 +1233,7 @@ func (h *apiKeyHandlers) handleTestKeyManagement(w http.ResponseWriter, r *http.
 // nothing and the next start tries again.
 func SeedBridgeCatalog(ctx context.Context, db *database.DB) error {
 	repo := store.NewAPICatalogRepo(db.SQL)
-	ps, err := apicatalog.Parse([]byte(docs.SwaggerInfo.ReadDoc()))
+	ps, err := apicatalog.Parse([]byte(docs.SwaggerInfo.ReadDoc()), "")
 	if err != nil {
 		return fmt.Errorf("parse bridge spec: %w", err)
 	}
