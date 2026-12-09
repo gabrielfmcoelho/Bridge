@@ -377,16 +377,19 @@ func (h *apiCatalogHandlers) handleImportURL(w http.ResponseWriter, r *http.Requ
 // (name can't be cleared), [] clears service_ids, project_ids, urls and
 // responsaveis.
 type updateCatalogRequest struct {
-	Name        *string                 `json:"name"`
-	Description *string                 `json:"description"`
-	UseCases    *string                 `json:"use_cases"`
-	Origem      *string                 `json:"origem"`
-	Fornecedor  *string                 `json:"fornecedor"`
-	BaseURL     *string                 `json:"base_url"`
-	DocsURL     *string                 `json:"docs_url"`
-	URLs        *[]models.APICatalogURL `json:"urls"`
-	ServiceIDs  *[]int64                `json:"service_ids"`
-	ProjectIDs  *[]int64                `json:"project_ids"`
+	Name        *string `json:"name"`
+	Description *string `json:"description"`
+	UseCases    *string `json:"use_cases"`
+	Origem      *string `json:"origem"`
+	Fornecedor  *string `json:"fornecedor"`
+	BaseURL     *string `json:"base_url"`
+	DocsURL     *string `json:"docs_url"`
+	// SourceURL: where a refetch reads the spec (http/https). Editable so an API whose
+	// origin moved keeps refetching.
+	SourceURL  *string                 `json:"source_url"`
+	URLs       *[]models.APICatalogURL `json:"urls"`
+	ServiceIDs *[]int64                `json:"service_ids"`
+	ProjectIDs *[]int64                `json:"project_ids"`
 	// ConsumerServiceIDs: the services that call the API.
 	ConsumerServiceIDs *[]int64                   `json:"consumer_service_ids"`
 	Responsaveis       *[]models.ResponsavelInput `json:"responsaveis"`
@@ -454,8 +457,14 @@ func (h *apiCatalogHandlers) handleUpdate(w http.ResponseWriter, r *http.Request
 		}
 		return *v
 	}
+	sourceURL := strings.TrimSpace(keep(req.SourceURL, existing.SourceURL))
+	if sourceURL != "" && !strings.HasPrefix(sourceURL, "http://") && !strings.HasPrefix(sourceURL, "https://") {
+		jsonError(w, http.StatusBadRequest, "source_url must be http(s)")
+		return
+	}
 	if err := repo.UpdateMeta(r.Context(), id, store.APIMeta{
-		Name: keep(req.Name, existing.Name), Description: keep(req.Description, existing.Description),
+		SourceURL: sourceURL,
+		Name:      keep(req.Name, existing.Name), Description: keep(req.Description, existing.Description),
 		UseCases: keep(req.UseCases, existing.UseCases), Origem: keep(req.Origem, existing.Origem),
 		Fornecedor: strings.TrimSpace(keep(req.Fornecedor, existing.Fornecedor)),
 		BaseURL:    strings.TrimSpace(keep(req.BaseURL, existing.BaseURL)), DocsURL: strings.TrimSpace(keep(req.DocsURL, existing.DocsURL)),
