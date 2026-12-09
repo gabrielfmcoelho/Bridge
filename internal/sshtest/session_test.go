@@ -2,7 +2,11 @@ package sshtest
 
 import (
 	"errors"
+	"fmt"
 	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -64,6 +68,35 @@ func TestRetrySessionOpenGivesUp(t *testing.T) {
 func TestLoginsServicesPortsScriptExportsSbin(t *testing.T) {
 	if !strings.HasPrefix(loginsServicesPortsScript("X"), scanPath) {
 		t.Fatal("script must start with scanPath")
+	}
+}
+
+// The listening-ports line runs against a fake ss shaped like the real one on
+// 10.0.122.91 (process in the 6th field). It must keep every port — the old
+// head -20 dropped all past the 20th, and with them the services behind them —
+// and read the owning process.
+func TestPortsLineKeepsEveryPortAndProcess(t *testing.T) {
+	script := loginsServicesPortsScript("X")
+	line := script[strings.Index(script, "ss -tlnp"):] // the last command of the session
+	dir := t.TempDir()
+	var fake strings.Builder
+	fake.WriteString("#!/bin/sh\necho 'State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess'\n")
+	for p := 8000; p < 8030; p++ {
+		fmt.Fprintf(&fake, "echo 'LISTEN 0 4096 0.0.0.0:%d 0.0.0.0:* users:((\"docker-proxy\",pid=1,fd=7))'\n", p)
+		fmt.Fprintf(&fake, "echo 'LISTEN 0 4096 [::]:%d [::]:* users:((\"docker-proxy\",pid=2,fd=7))'\n", p)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ss"), []byte(fake.String()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-c", line)
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := splitLines(string(out))
+	if len(got) != 30 || got[0] != "8000 docker-proxy" || got[29] != "8029 docker-proxy" {
+		t.Fatalf("got %d lines: %q", len(got), got)
 	}
 }
 
