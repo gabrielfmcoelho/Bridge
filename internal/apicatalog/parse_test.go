@@ -2,6 +2,7 @@ package apicatalog
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -47,7 +48,7 @@ const openapi31JSON = `{
 }`
 
 func TestParse_Swagger20(t *testing.T) {
-	ps, err := Parse([]byte(swagger20JSON))
+	ps, err := Parse([]byte(swagger20JSON), "")
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -75,7 +76,7 @@ func TestParse_Swagger20(t *testing.T) {
 }
 
 func TestParse_OpenAPI30_YAML(t *testing.T) {
-	ps, err := Parse([]byte(openapi30YAML))
+	ps, err := Parse([]byte(openapi30YAML), "")
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -99,7 +100,7 @@ func TestParse_OpenAPI30_YAML(t *testing.T) {
 }
 
 func TestParse_OpenAPI31_JSON(t *testing.T) {
-	ps, err := Parse([]byte(openapi31JSON))
+	ps, err := Parse([]byte(openapi31JSON), "")
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -117,14 +118,39 @@ func TestParse_OpenAPI31_JSON(t *testing.T) {
 	}
 }
 
+// A relative servers[].url is relative to where the spec was served (CADUF
+// behind the gateway publishes "." so its docs work under the path prefix).
+func TestParse_RelativeServerURL(t *testing.T) {
+	const caduf = "https://gateway.sead.pi.gov.br/caduf/openapi.json"
+	cases := []struct{ server, specURL, want string }{
+		{".", caduf, "https://gateway.sead.pi.gov.br/caduf/"},
+		{"/api", caduf, "https://gateway.sead.pi.gov.br/api"},
+		{"../x", caduf, "https://gateway.sead.pi.gov.br/x"},
+		{"https://other.example.com/v1", caduf, "https://other.example.com/v1"},
+		{"https://{env}.example.com/v1", caduf, "https://{env}.example.com/v1"},
+		{".", "", ""}, // uploaded spec: no URL to resolve against
+		{"https://other.example.com/v1", "", "https://other.example.com/v1"},
+	}
+	for _, c := range cases {
+		spec := fmt.Sprintf(`{"openapi":"3.0.3","info":{"title":"T","version":"1"},"servers":[{"url":%q}],"paths":{}}`, c.server)
+		ps, err := Parse([]byte(spec), c.specURL)
+		if err != nil {
+			t.Fatalf("Parse(%q): %v", c.server, err)
+		}
+		if ps.ExternalURL != c.want {
+			t.Errorf("server %q from %q: ExternalURL = %q, want %q", c.server, c.specURL, ps.ExternalURL, c.want)
+		}
+	}
+}
+
 func TestParse_Empty(t *testing.T) {
-	if _, err := Parse([]byte("   ")); err == nil {
+	if _, err := Parse([]byte("   "), ""); err == nil {
 		t.Error("expected error for empty spec")
 	}
 }
 
 func TestParse_Garbage(t *testing.T) {
-	if _, err := Parse([]byte("this is not a spec: : :")); err == nil {
+	if _, err := Parse([]byte("this is not a spec: : :"), ""); err == nil {
 		t.Error("expected error for unparseable spec")
 	}
 }

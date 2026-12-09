@@ -20,6 +20,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/pb33f/libopenapi"
@@ -67,8 +68,10 @@ func OperationKey(method, path, operationID string) string {
 
 // Parse detects the spec version, normalizes it to canonical JSON, and
 // extracts metadata + the operation index. Returns an error for empty or
-// unparseable input (the import handler maps that to a 400).
-func Parse(raw []byte) (*ParsedSpec, error) {
+// unparseable input (the import handler maps that to a 400). specURL is where
+// the spec was fetched from ("" for an upload): a relative OpenAPI 3 server
+// URL is resolved against it.
+func Parse(raw []byte, specURL string) (*ParsedSpec, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil, fmt.Errorf("empty specification")
 	}
@@ -120,12 +123,30 @@ func Parse(raw []byte) (*ParsedSpec, error) {
 	}
 	for _, s := range d.Servers {
 		if s != nil && strings.TrimSpace(s.URL) != "" {
-			ps.ExternalURL = s.URL
+			ps.ExternalURL = serverURL(strings.TrimSpace(s.URL), specURL)
 			break
 		}
 	}
 	ps.Operations = collectV3(&d)
 	return ps, nil
+}
+
+// serverURL makes an OpenAPI 3 servers[].url absolute: OpenAPI resolves a
+// relative one (".", "/api") against the URL the spec was served from. With
+// no fetch URL it is unknown and comes back "", like v2ExternalURL without a
+// host. An absolute or unparseable one (a "{var}" in the host) is kept as is.
+// shortcut: resolves against the requested URL, not the one after redirects;
+// pass FetchSpec's final URL if a gateway ever redirects a spec.
+func serverURL(server, specURL string) string {
+	u, err := url.Parse(server)
+	if err != nil || u.IsAbs() {
+		return server
+	}
+	base, err := url.Parse(specURL)
+	if err != nil || !base.IsAbs() {
+		return ""
+	}
+	return base.ResolveReference(u).String()
 }
 
 func collectV3(d *v3high.Document) []Operation {

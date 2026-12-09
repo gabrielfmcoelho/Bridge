@@ -551,7 +551,7 @@ func (h *apiCatalogHandlers) handleRefetch(w http.ResponseWriter, r *http.Reques
 		jsonBadRequest(w, r, "could not fetch spec: "+err.Error(), err)
 		return
 	}
-	ps, err := apicatalog.Parse(raw)
+	ps, err := apicatalog.Parse(raw, a.SourceURL)
 	if err != nil {
 		jsonBadRequest(w, r, "could not parse spec: "+err.Error(), err)
 		return
@@ -610,7 +610,7 @@ func (h *apiCatalogHandlers) handleReplaceSpec(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	ps, err := apicatalog.Parse(raw)
+	ps, err := apicatalog.Parse(raw, "")
 	if err != nil {
 		jsonBadRequest(w, r, "could not parse spec: "+err.Error(), err)
 		return
@@ -884,7 +884,7 @@ func (h *apiCatalogHandlers) createFromSpec(w http.ResponseWriter, r *http.Reque
 	}
 	ps := &apicatalog.ParsedSpec{}
 	if meta.SourceType != models.APICatalogSourceManual {
-		if ps, err = apicatalog.Parse(raw); err != nil {
+		if ps, err = apicatalog.Parse(raw, meta.SourceURL); err != nil {
 			jsonBadRequest(w, r, "could not parse spec: "+err.Error(), err)
 			return
 		}
